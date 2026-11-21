@@ -383,6 +383,7 @@ let FA=[],FB=[];
 let UP ={step:'upload',fileName:'',date:'',rows:[],converted:{},unmatched:[]};
 let UPD={step:'upload',fileName:'',date:'',rows:[],converted:{},unmatched:[]};
 let UPS={step:'upload',fileName:'',date:'',rows:[],converted:{},unmatched:[]};
+let UPB={step:'upload',files:[]}; // bulk multi-file sales upload
 
 function load(){
   try{const s=localStorage.getItem(SK);if(s){const d=JSON.parse(s);D={inventories:d.inventories||[],receivables:d.receivables||[],returns:d.returns||[],sales:d.sales||[],daySales:d.daySales||[],stockSummaries:d.stockSummaries||[],waste:d.waste||[],production:d.production||[],frozen:d.frozen||[],orders:d.orders||[]};}}
@@ -572,7 +573,8 @@ function render(){
   let h=renderHdr()+renderNav()+'<div class="main">';
   const entryTabs=['inventory','receivables','returns','waste'];
   if(entryTabs.includes(tab)){
-    if(tab==='receivables'&&view==='receipt') h+=renderReceiptCalc();
+    if(tab==='receivables'&&view==='barir') h+=renderBarir();
+    else if(tab==='receivables'&&view==='receipt') h+=renderReceiptCalc();
     else h+=view==='list'?renderList():renderForm();
   }
   else if(tab==='frozen')       h+=view==='form'?renderFrozenForm():renderFrozenTab();
@@ -691,7 +693,7 @@ function renderList(){
     <div><h2 style="margin:0;font-size:16px;color:${inf.color}">${inf.emoji} ${inf.ar}</h2>
     <p style="margin:2px 0 0;color:#78909C;font-size:11px">${recs.length} record(s)${filtered?' (filtered)':''}</p></div>
     <div style="display:flex;gap:5px;flex-wrap:wrap">
-      ${S.tab==='receivables'?`<button class="btn" style="background:#2E7D32;color:#fff;padding:7px 16px" onclick="CWC_EXPECTED=0;CWC_ROWS=[{id:1,sh:'',ctns:'',gross:'',cwt:''}];CWC_ID=1;RC={supplier:'',date:RC.date||new Date().toISOString().split('T')[0],temp:'',ctns:{},sizePcs:{},smallPcs:10,largePcs:8,cuts:{},extraItems:{}};S.view='receipt';render()">📥 + New Receivables</button>`:`<button class="btn" style="background:${inf.color};color:#fff;padding:7px 16px" onclick="startNew()">+ New ${inf.ar}</button>`}
+      ${S.tab==='receivables'?`<button class="btn" style="background:#2E7D32;color:#fff;padding:7px 16px" onclick="CWC_EXPECTED=0;CWC_ROWS=[{id:1,sh:'',ctns:'',gross:'',cwt:''}];CWC_ID=1;RC={supplier:'',date:RC.date||new Date().toISOString().split('T')[0],temp:'',ctns:{},sizePcs:{},smallPcs:10,largePcs:8,cuts:{},extraItems:{}};S.view='receipt';render()">📥 + New Receivables</button><button class="btn" style="background:#689F38;color:#fff;padding:7px 12px" onclick="brrStart()">🧺 + Baskets</button>`:`<button class="btn" style="background:${inf.color};color:#fff;padding:7px 16px" onclick="startNew()">+ New ${inf.ar}</button>`}
     </div></div>`;
   if(!recs.length){
     h+=`<div class="empty" style="border:2px dashed ${inf.border}"><div style="font-size:36px;margin-bottom:7px">${inf.emoji}</div>
@@ -725,7 +727,7 @@ function renderCard(r,inf){
       </div>
     </div>
     ${exp?`<div style="padding:8px 10px">
-      ${r.cwc?`<div style="margin-bottom:7px;background:#FFF8E1;border-radius:7px;padding:7px;border:1px solid #FFE082">
+      ${r.basket?renderBasketCardBlock(r):r.cwc?`<div style="margin-bottom:7px;background:#FFF8E1;border-radius:7px;padding:7px;border:1px solid #FFE082">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
           <div style="font-size:10px;font-weight:700;color:#F57F17">⚖️ Carton Weight Verification</div>
           <button onclick="editCWC('${r.id}')" style="border:none;background:#FF8F00;color:#fff;border-radius:5px;padding:2px 8px;cursor:pointer;font-size:10px">✏️ Edit</button>
@@ -1092,6 +1094,170 @@ function saveReceiptAsRec(){
   CWC_ROWS=[{id:1,sh:'',ctns:'',gross:'',cwt:''}];CWC_ID=1;CWC_EXPECTED=0;
   S.view='list';render();showToast(_editRecId?'✅ Record updated!':'✅ Receipt saved as Receivable!');
   _editRecId=null;
+}
+
+// ═══ AL BARIR — BASKET (سلل) RECEIPT ═══════════════════
+// Bulk chicken in baskets by size class. Net = Gross − Baskets × Basket weight.
+// Two price groups: size ≤ split (default 1300g) = Group A, above = Group B (1400g+).
+const SK_BRR='chk-brr-v1';
+let BRR_CFG={tare:1.7,split:1300,priceA:'',priceB:''};
+function loadBRR(){try{const s=localStorage.getItem(SK_BRR);if(s)BRR_CFG={...BRR_CFG,...JSON.parse(s)};else{const sl=(typeof NWC_TYPES!=='undefined')&&NWC_TYPES.find(t=>t.key==='salle');if(sl&&sl.wt)BRR_CFG.tare=sl.wt;}}catch(e){}}
+function saveBRRCfg(){try{localStorage.setItem(SK_BRR,JSON.stringify(BRR_CFG));}catch(e){}}
+let BRR=null,BRR_RID=0;
+function _brrNew(){loadBRR();BRR_RID=1;return{editId:null,supplier:'Al Barir',date:new Date().toISOString().split('T')[0],temp:'',
+  tare:String(BRR_CFG.tare),split:String(BRR_CFG.split),priceA:'',priceB:'',invA:'',invB:'',
+  rows:[{id:1,size:900,n:'',gross:''}]};}
+function brrStart(){BRR=_brrNew();S.view='barir';render();}
+function _brrN(v){return parseFloat(normalizeNum(v))||0;}
+function brrCalc(b){
+  b=b||BRR;const tare=_brrN(b.tare),split=_brrN(b.split)||1300;
+  const A={n:0,gross:0,net:0},B={n:0,gross:0,net:0},bySize={};
+  const rows=b.rows.map(r=>{
+    const n=_brrN(r.n),g=_brrN(r.gross),net=g>0?g-n*tare:0;const grp=(+r.size<=split)?'A':'B';
+    if(g>0||n>0){const G=grp==='A'?A:B;G.n+=n;G.gross+=g;G.net+=net;
+      const k=+r.size;if(!bySize[k])bySize[k]={n:0,gross:0,net:0};bySize[k].n+=n;bySize[k].gross+=g;bySize[k].net+=net;}
+    return{...r,nN:n,gN:g,net,grp};
+  });
+  const pA=_brrN(b.priceA),pB=_brrN(b.priceB),iA=_brrN(b.invA),iB=_brrN(b.invB);
+  return{rows,A,B,bySize,split,tare,total:A.net+B.net,amtA:A.net*pA,amtB:B.net*pB,pA,pB,iA,iB,
+    dA:iA?A.net-iA:null,dB:iB?B.net-iB:null};
+}
+function _brrDiff(d){if(d===null)return'';const ok=Math.abs(d)<0.5;return`<span style="font-weight:700;color:${ok?'#2E7D32':'#C62828'}">${ok?'✅ OK':(d>0?'+':'')+d.toFixed(2)+' KG'}</span>`;}
+function _brrSummaryHTML(c){
+  const sizes=Object.keys(c.bySize).map(Number).sort((a,b)=>a-b);
+  const grp=(lbl,G,col,bg,bd,list,inv,d)=>`<div style="background:${bg};border:1px solid ${bd};border-radius:8px;padding:6px 8px;margin-bottom:6px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px">
+      <span style="font-size:11px;font-weight:800;color:${col}">${lbl}</span>
+      <span style="font-size:17px;font-weight:800;color:${col}">${G.net.toFixed(2)} <span style="font-size:10px">KG net</span></span>
+    </div>
+    <div style="font-size:9px;color:#546E7A;margin-bottom:${list.length?4:0}px">${G.n} baskets · gross ${G.gross.toFixed(2)} KG${inv?` · Invoice ${inv} → ${_brrDiff(d)}`:''}</div>
+    ${list.length?`<table style="width:100%;border-collapse:collapse;font-size:11px;background:#fff;border-radius:6px;overflow:hidden">
+      <tr style="color:#90A4AE;font-size:9px"><td style="padding:2px 5px">Size</td><td style="text-align:center">Baskets</td><td style="text-align:center">Gross</td><td style="text-align:right;padding-right:5px">Net KG</td></tr>
+      ${list.map(sz=>`<tr style="border-top:1px solid #F0F0F0"><td style="padding:3px 5px;font-weight:700">${sz}g</td><td style="text-align:center">${c.bySize[sz].n}</td><td style="text-align:center;color:#78909C">${c.bySize[sz].gross.toFixed(2)}</td><td style="text-align:right;padding-right:5px;font-weight:700;color:${col}">${c.bySize[sz].net.toFixed(2)}</td></tr>`).join('')}
+    </table>`:''}
+  </div>`;
+  return grp('🐣 Small ≤ '+c.split+'g',c.A,'#1565C0','#E3F2FD','#90CAF9',sizes.filter(x=>x<=c.split),c.iA,c.dA)
+    +grp('🐔 Large > '+c.split+'g',c.B,'#E65100','#FFF3E0','#FFCC80',sizes.filter(x=>x>c.split),c.iB,c.dB)
+    +`<div style="display:flex;justify-content:space-between;align-items:center;background:#E8F5E9;border-radius:8px;padding:6px 10px">
+    <span style="font-size:11px;font-weight:700;color:#455A64">Total net · ${c.A.n+c.B.n} baskets</span>
+    <span style="font-size:15px;font-weight:800;color:#2E7D32">${c.total.toFixed(2)} KG</span></div>`;
+}
+function renderBarir(){
+  if(!BRR)BRR=_brrNew();
+  const b=BRR,c=brrCalc();
+  const sizeOpts=sel=>REC_SIZES.filter(s=>s>=500).map(s=>`<option value="${s}"${+sel===s?' selected':''}>${s}g</option>`).join('');
+  const rowsH=c.rows.map((r,i)=>`<div style="display:flex;align-items:center;gap:4px;padding:4px 5px;border-radius:7px;margin-bottom:3px;background:${r.gN>0?(r.grp==='A'?'#E3F2FD':'#FFF3E0'):'#FAFAFA'}">
+      <span style="font-size:9px;color:#B0BEC5;width:14px">${i+1}</span>
+      <select class="fi" style="width:74px;font-size:12px;padding:4px 2px" onchange="brrSet(${r.id},'size',this.value);render()">${sizeOpts(r.size)}</select>
+      <input class="fi" type="tel" inputmode="decimal" placeholder="🧺" value="${r.n}" style="width:52px;text-align:center;font-size:13px;font-weight:700;padding:4px"
+        oninput="brrSet(${r.id},'n',this.value)" onblur="brrUpd()" enterkeyhint="next"
+        onkeydown="if(event.key==='Enter'){event.preventDefault();this.nextElementSibling.focus();}">
+      <input class="fi" type="tel" inputmode="decimal" placeholder="Gross KG" value="${r.gross}" style="flex:1;min-width:70px;text-align:center;font-size:13px;font-weight:700;padding:4px"
+        oninput="brrSet(${r.id},'gross',this.value)" onblur="brrUpd()" enterkeyhint="next"
+        onkeydown="if(event.key==='Enter'){event.preventDefault();brrUpd();brrAddRow(true);}">
+      <span id="brr-net-${r.id}" style="font-size:11px;font-weight:700;color:#2E7D32;min-width:52px;text-align:right">${r.gN>0?r.net.toFixed(2):''}</span>
+      ${b.rows.length>1?`<button tabindex="-1" onclick="brrDelRow(${r.id})" style="border:none;background:none;color:#EF9A9A;font-size:15px;cursor:pointer;padding:0 2px">×</button>`:''}
+    </div>`).join('');
+  const inp=(lbl,f,w,ph)=>`<div style="width:${w}"><div style="font-size:9px;color:#90A4AE;margin-bottom:1px">${lbl}</div>
+    <input class="fi" type="tel" inputmode="decimal" placeholder="${ph||''}" value="${b[f]}" style="width:100%;font-size:12px;padding:4px" oninput="BRR.${f}=normalizeNum(this.value)" onblur="brrUpd()"></div>`;
+  return`<div class="card" style="border:1.5px solid #A5D6A7;padding:8px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+      <h2 style="margin:0;font-size:14px;color:#2E7D32">🧺 ${b.editId?'Edit ':''}Basket Receipt</h2>
+      <div style="display:flex;gap:4px">
+        <button class="btn" style="background:#ECEFF1;color:#546E7A;font-size:11px" onclick="BRR=null;S.view='list';render()">← Back</button>
+        <button class="btn" style="background:#2E7D32;color:#fff;font-size:11px;padding:7px 14px" onclick="brrSave()">💾 Save</button>
+      </div></div>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:flex-end">
+      <div style="flex:1;min-width:100px"><div style="font-size:9px;color:#90A4AE;margin-bottom:1px">SUPPLIER</div>
+        <input class="fi" type="text" value="${(b.supplier||'').replace(/"/g,'&quot;')}" oninput="BRR.supplier=this.value" style="width:100%;font-size:12px;padding:4px"></div>
+      <div><div style="font-size:9px;color:#90A4AE;margin-bottom:1px">DATE</div>
+        <input class="fi" type="date" value="${b.date}" onchange="BRR.date=this.value" style="font-size:12px;padding:3px"></div>
+      ${inp('TEMP °C','temp','50px','—')}
+    </div>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;background:#F1F8E9;padding:5px 6px;border-radius:7px">
+      ${inp('🧺 Basket KG','tare','72px')}
+      ${inp('Split ≤ g','split','64px')}
+    </div></div>
+  <div class="card" style="padding:8px">
+    <div style="display:flex;gap:4px;font-size:9px;color:#90A4AE;padding:0 5px 3px 23px">
+      <span style="width:74px">Size</span><span style="width:52px;text-align:center">Baskets</span><span style="flex:1;text-align:center">Gross KG</span><span style="min-width:52px;text-align:right">Net</span></div>
+    <div id="brr-rows">${rowsH}</div>
+    <button onclick="brrAddRow(true)" style="width:100%;padding:7px;border:1.5px dashed #A5D6A7;background:#F1F8E9;border-radius:8px;color:#2E7D32;font-size:12px;font-weight:600;cursor:pointer;margin-top:3px">+ Add batch</button>
+  </div>
+  <div class="card" style="padding:8px">
+    <div id="brr-sum">${_brrSummaryHTML(c)}</div>
+    <div style="display:flex;gap:5px;margin-top:6px">
+      ${inp('Invoice KG — Small','invA','50%','optional')}
+      ${inp('Invoice KG — Large','invB','50%','optional')}
+    </div>
+  </div>`;
+}
+function brrSet(id,f,v){const r=BRR.rows.find(x=>x.id===id);if(!r)return;r[f]=f==='size'?+v:normalizeNum(v);}
+function brrUpd(){
+  if(!BRR)return;const c=brrCalc();
+  c.rows.forEach(r=>{const el=document.getElementById('brr-net-'+r.id);if(el){el.textContent=r.gN>0?r.net.toFixed(2):'';const row=el.parentElement;if(row)row.style.background=r.gN>0?(r.grp==='A'?'#E3F2FD':'#FFF3E0'):'#FAFAFA';}});
+  const s=document.getElementById('brr-sum');if(s)s.innerHTML=_brrSummaryHTML(c);
+}
+function brrAddRow(focus){
+  const last=BRR.rows[BRR.rows.length-1];
+  BRR_RID=Math.max(BRR_RID,...BRR.rows.map(r=>r.id))+1;
+  BRR.rows.push({id:BRR_RID,size:last?last.size:900,n:'',gross:''});
+  render();
+  if(focus)setTimeout(()=>{const rs=document.getElementById('brr-rows');const ins=rs?rs.querySelectorAll('input'):[];if(ins.length)ins[ins.length-2].focus();},60);
+}
+function brrDelRow(id){BRR.rows=BRR.rows.filter(r=>r.id!==id);if(!BRR.rows.length)BRR.rows=[{id:++BRR_RID,size:900,n:'',gross:''}];render();}
+function brrSave(){
+  const c=brrCalc();
+  const rows=c.rows.filter(r=>r.gN>0).map(r=>({size:+r.size,n:r.nN,gross:r.gN,net:+r.net.toFixed(3),grp:r.grp}));
+  if(!rows.length){alert('No data entered!');return;}
+  if(c.rows.some(r=>r.gN>0&&r.nN<=0)&&!confirm('Some batches have 0 baskets (no basket weight deducted). Save anyway?'))return;
+  BRR_CFG={tare:c.tare,split:c.split};saveBRRCfg();
+  const r3=n=>+n.toFixed(3);
+  const basket={tare:c.tare,split:c.split,rows,
+    A:{n:c.A.n,gross:r3(c.A.gross),net:r3(c.A.net),invoice:c.iA||undefined},
+    B:{n:c.B.n,gross:r3(c.B.gross),net:r3(c.B.net),invoice:c.iB||undefined},
+    totalNet:r3(c.total),temp:BRR.temp||undefined};
+  const sup=(BRR.supplier||'').trim()||'Al Barir';
+  const rec={id:BRR.editId||gid(),date:BRR.date,notes:'Receivables — '+sup,items:compactItems({Chicken:{kg:c.total.toFixed(3),pcs:''}}),basket};
+  const clean=JSON.parse(JSON.stringify(rec)); // drop undefined (Firestore)
+  if(BRR.editId){const i=D.receivables.findIndex(x=>x.id===BRR.editId);if(i>=0)D.receivables[i]={...D.receivables[i],...clean};else D.receivables=[clean,...D.receivables];}
+  else D.receivables=[clean,...D.receivables];
+  const was=!!BRR.editId;BRR=null;save();S.view='list';render();
+  showToast(was?'✅ Basket receipt updated':'✅ Basket receipt saved — '+c.total.toFixed(2)+' KG');
+}
+function brrEdit(recId){
+  const r=D.receivables.find(x=>x.id===recId);if(!r||!r.basket)return;const k=r.basket;
+  BRR_RID=0;
+  BRR={editId:r.id,supplier:(r.notes||'').replace(/^Receivables\s*[—\-]\s*/,'').trim()||'Al Barir',date:r.date,temp:k.temp||'',
+    tare:String(k.tare),split:String(k.split),priceA:'',priceB:'',invA:String(k.A?.invoice||''),invB:String(k.B?.invoice||''),
+    rows:k.rows.map(x=>({id:++BRR_RID,size:x.size,n:String(x.n),gross:String(x.gross)}))};
+  S.view='barir';render();
+}
+function _brrRecCalc(r){const k=r.basket;return brrCalc({tare:k.tare,split:k.split,priceA:'',priceB:'',invA:k.A?.invoice||'',invB:k.B?.invoice||'',rows:k.rows.map((x,i)=>({id:i,size:x.size,n:x.n,gross:x.gross}))});}
+function renderBasketCardBlock(r){
+  return`<div style="margin-bottom:7px;background:#F1F8E9;border-radius:7px;padding:7px;border:1px solid #C5E1A5">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:4px">
+      <div style="font-size:10px;font-weight:700;color:#2E7D32">🧺 Basket Receipt · ${r.basket.tare} kg/basket</div>
+      <div style="display:flex;gap:3px">
+        <button onclick="brrShare('${r.id}')" style="border:none;background:#25D366;color:#fff;border-radius:5px;padding:2px 8px;cursor:pointer;font-size:10px">💬</button>
+        <button onclick="brrEdit('${r.id}')" style="border:none;background:#689F38;color:#fff;border-radius:5px;padding:2px 8px;cursor:pointer;font-size:10px">✏️ Edit</button>
+      </div></div>
+    ${_brrSummaryHTML(_brrRecCalc(r))}
+  </div>`;
+}
+function brrShare(recId){
+  const r=D.receivables.find(x=>x.id===recId);if(!r||!r.basket)return;const c=_brrRecCalc(r);
+  const sup=(r.notes||'').replace(/^Receivables\s*[—\-]\s*/,'').trim();
+  const L=['*🧺 Basket Receipt — '+sup+'*','Date: '+r.date,'Basket: '+c.tare+' kg'];
+  const sizes=Object.keys(c.bySize).map(Number).sort((a,b)=>a-b);
+  const g=(lbl,G,list,inv,d)=>{L.push('');L.push('*'+lbl+': '+G.net.toFixed(2)+' kg net* ('+G.n+' baskets)');
+    list.forEach(x=>L.push('   '+x+'g: '+c.bySize[x].n+' baskets → '+c.bySize[x].net.toFixed(2)+' kg'));
+    if(inv)L.push('   Invoice '+inv+' kg → diff '+(d>0?'+':'')+d.toFixed(2)+' kg');};
+  g('Small ≤'+c.split+'g',c.A,sizes.filter(x=>x<=c.split),c.iA,c.dA);
+  g('Large >'+c.split+'g',c.B,sizes.filter(x=>x>c.split),c.iB,c.dB);
+  L.push('');L.push('*Total net: '+c.total.toFixed(2)+' kg*');
+  const txt=L.join('\n');
+  if(navigator.share)navigator.share({text:txt}).catch(()=>{});else window.open('https://wa.me/?text='+encodeURIComponent(txt));
 }
 
 // ─── Net Weight Calculator ──────────────────────────
@@ -2811,10 +2977,10 @@ function renderSalesAvg(){
   h+=`</tbody></table></div></div>`;
   return h;
 }
-function renderSalesTab(){return UP.step==='upload'?renderUpload():renderSalesResult();}
+function renderSalesTab(){if(UPB.step==='review')return renderBulkReview();return UP.step==='upload'?renderUpload():renderSalesResult();}
 function renderUpload(){
   const inf=ti('sales');const recs=[...D.sales].sort((a,b)=>b.date.localeCompare(a.date));
-  let h=`<div class="card" style="border:2px solid #1565C0;background:#E3F2FD">
+  let h=renderBulkUploadCard()+`<div class="card" style="border:2px solid #1565C0;background:#E3F2FD">
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
       <span style="font-size:18px">📊</span>
       <div style="font-size:14px;font-weight:800;color:#1565C0">Upload Sales + Day Sales Together</div>
@@ -2942,6 +3108,7 @@ let _editRecId=null;
 function editRec(id){
   const r=D[dk(S.tab)].find(x=>x.id===id);
   if(!r)return;
+  if(S.tab==='receivables'&&r.basket){brrEdit(id);return;}
   S._prodNWC={}; // reset per-product NWC on every edit
   if(S.tab==='receivables'){
     _editRecId=id;
@@ -3939,6 +4106,187 @@ function processExcel(buf,name){
 }
 function handleFile(inp){const f=inp.files[0];if(!f)return;const reader=new FileReader();reader.onload=e=>processExcel(e.target.result,f.name);reader.readAsArrayBuffer(f);}
 function handleDrop(e){e.preventDefault();document.getElementById('uz')?.classList.remove('drag');const f=e.dataTransfer.files[0];if(!f)return;const reader=new FileReader();reader.onload=ev=>processExcel(ev.target.result,f.name);reader.readAsArrayBuffer(f);}
+// ═══ BULK SALES UPLOAD (multiple files, auto date per file) ═══
+function _bkEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function _bkPad(n){return String(n).padStart(2,'0');}
+function _bkYmd(y,m,d){
+  y=+y;m=+m;d=+d;if(y<100)y+=2000;
+  if(!(y>=2020&&y<=2100&&m>=1&&m<=12&&d>=1&&d<=31))return'';
+  const dt=new Date(Date.UTC(y,m-1,d));if(dt.getUTCMonth()!==m-1)return''; // reject 31/02 etc.
+  return y+'-'+_bkPad(m)+'-'+_bkPad(d);
+}
+const _BK_MON={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+function _bkDateFromText(s){
+  s=String(s||'');let m,r;
+  // 2026-11-19 / 2026_11_19 / 2026.11.19 / 2026/11/19
+  m=s.match(/(20\d{2})[-_.\/ ](\d{1,2})[-_.\/ ](\d{1,2})(?!\d)/);if(m&&(r=_bkYmd(m[1],m[2],m[3])))return r;
+  // 19-11-2026 / 19/11/26 — day first (UAE); swap only if the middle number can't be a month
+  m=s.match(/(?<!\d)(\d{1,2})[-_.\/ ](\d{1,2})[-_.\/ ](20\d{2}|\d{2})(?!\d)/);
+  if(m){let d=+m[1],mo=+m[2];if(mo>12&&d<=12)[d,mo]=[mo,d];if(r=_bkYmd(m[3],mo,d))return r;}
+  // 19 Nov 2026 / 19-Nov-26 / 19Nov2026
+  m=s.match(/(?<!\d)(\d{1,2})[-_.\/ ]?([A-Za-z]{3})[A-Za-z]*[-_.\/ ,]*(20\d{2}|\d{2})(?!\d)/);
+  if(m&&_BK_MON[m[2].toLowerCase()]&&(r=_bkYmd(m[3],_BK_MON[m[2].toLowerCase()],m[1])))return r;
+  // Nov 19, 2026
+  m=s.match(/([A-Za-z]{3})[A-Za-z]*[ .\-_]+(\d{1,2})(?:st|nd|rd|th)?[ ,.\-_]+(20\d{2})/);
+  if(m&&_BK_MON[m[1].toLowerCase()]&&(r=_bkYmd(m[3],_BK_MON[m[1].toLowerCase()],m[2])))return r;
+  // 20261119 / 19112026
+  m=s.match(/(?<!\d)(20\d{2})(\d{2})(\d{2})(?!\d)/);if(m&&(r=_bkYmd(m[1],m[2],m[3])))return r;
+  m=s.match(/(?<!\d)(\d{2})(\d{2})(20\d{2})(?!\d)/);if(m&&(r=_bkYmd(m[3],m[2],m[1])))return r;
+  return'';
+}
+// Look for a date in the top rows of the sheet (real Excel date cells or text like "Date: 19/11/2026")
+function _bkDateFromSheet(ws){
+  if(!ws||!ws['!ref'])return'';
+  const rg=XLSX.utils.decode_range(ws['!ref']);
+  const lastR=Math.min(rg.e.r,rg.s.r+9),lastC=Math.min(rg.e.c,rg.s.c+15);
+  for(let r=rg.s.r;r<=lastR;r++)for(let c=rg.s.c;c<=lastC;c++){
+    const cell=ws[XLSX.utils.encode_cell({r,c})];if(!cell)continue;
+    if(cell.t==='n'&&cell.z&&XLSX.SSF.is_date(cell.z)){
+      const p=XLSX.SSF.parse_date_code(cell.v);const s=p?_bkYmd(p.y,p.m,p.d):'';if(s)return s;
+    }else if(cell.t==='s'){const s=_bkDateFromText(cell.v);if(s)return s;}
+  }
+  return'';
+}
+function _bkNum(v){if(typeof v==='number')return v;return parseFloat(String(v||'').replace(/,/g,''))||0;}
+// Same rules as the single "Sales + Day Sales" upload: Col B name, Col C Sales, Col D Day Sales
+function _bkParseRows(rows){
+  let start=1;for(let i=0;i<Math.min(rows.length,5);i++){if(rows[i].some(c=>String(c).toLowerCase().includes('name'))){start=i+1;break;}}
+  const cS={},cD={},uS=[],uD=[],names=[];PRODUCTS.forEach(p=>{cS[p]=0;cD[p]=0;});
+  for(let i=start;i<rows.length;i++){
+    const row=rows[i];const rn=String(row[1]||'').trim();
+    if(!rn||rn.toLowerCase()==='total')continue;
+    names.push(rn);
+    const map=lookupMap(rn);const qS=_bkNum(row[2]),qD=_bkNum(row[3]);
+    if(qS>0){if(map)cS[map.p]=(cS[map.p]||0)+qS*map.m;else uS.push({name:rn,qty:qS});}
+    if(qD>0){if(map)cD[map.p]=(cD[map.p]||0)+qD*map.m;else uD.push({name:rn,qty:qD});}
+  }
+  return{cS,cD,uS,uD,names};
+}
+function _bkKg(conv){const it=_bkItems(conv);return PARENT_PRODUCTS.reduce((s,p)=>s+getTotalKg(it,p),0);}
+function _bkItems(conv){
+  const items=emptyItems();
+  PRODUCTS.forEach(p=>{const v=conv[p]||0;if(v>0){if(C_MAP[p])items[p]={kg:'',pcs:v.toFixed(0)};else items[p]={kg:v.toFixed(3),pcs:''};}});
+  return items;
+}
+function _bkReadFile(f){
+  return new Promise(res=>{
+    const rd=new FileReader();
+    rd.onload=e=>{
+      try{
+        const wb=XLSX.read(e.target.result,{type:'array',cellNF:true});
+        const ws=wb.Sheets[wb.SheetNames[0]];
+        const rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
+        const p=_bkParseRows(rows);
+        const fromName=_bkDateFromText(f.name.replace(/\.[^.]+$/,''));
+        const fromSheet=_bkDateFromSheet(ws);
+        // Date written inside the file wins; the file name is the fallback
+        const date=fromSheet||fromName;
+        res({name:f.name,date,src:fromSheet?'sheet':fromName?'name':'',alt:(fromSheet&&fromName&&fromSheet!==fromName)?fromName:'',
+             ...p,kgS:_bkKg(p.cS),kgD:_bkKg(p.cD),err:''});
+      }catch(err){res({name:f.name,date:'',src:'',alt:'',err:err.message||'read error'});}
+    };
+    rd.onerror=()=>res({name:f.name,date:'',src:'',alt:'',err:'read error'});
+    rd.readAsArrayBuffer(f);
+  });
+}
+async function handleFilesBulk(inp){
+  const fs=[...(inp.files||[])];inp.value='';if(!fs.length)return;
+  showToast('⏳ Reading '+fs.length+' files…');
+  const out=await Promise.all(fs.map(_bkReadFile));
+  out.sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
+  UPB={step:'review',files:out};
+  _bkFlags(true);
+  try{const prev=JSON.parse(localStorage.getItem('chk-last-excel-names')||'[]');
+    const all=[...new Set([...prev,...out.flatMap(f=>f.names||[])])];
+    localStorage.setItem('chk-last-excel-names',JSON.stringify(all));}catch(e){}
+  render();
+}
+function handleDropBulk(e){e.preventDefault();document.getElementById('uz-bulk')?.classList.remove('drag');handleFilesBulk({files:e.dataTransfer.files,set value(v){}});}
+// Recompute duplicate flags; resetInclude=true picks the default tick for every file
+function _bkFlags(resetInclude){
+  const seen={};
+  UPB.files.forEach(f=>{
+    f.dup=!!f.date&&((D.sales||[]).some(r=>r.date===f.date)||(D.daySales||[]).some(r=>r.date===f.date));
+    f.batchDup=!!f.date&&!!seen[f.date];if(f.date&&!f.err)seen[f.date]=true;
+    if(resetInclude)f.include=!f.err&&!!f.date&&!f.dup&&!f.batchDup&&(f.kgS>0||f.kgD>0);
+  });
+}
+function bkSetDate(i,v){const f=UPB.files[i];if(!f)return;f.date=v;f.src=v?'manual':'';f.alt='';_bkFlags(false);f.include=!!v&&!f.err&&!f.batchDup;render();}
+function bkToggle(i,v){const f=UPB.files[i];if(f)f.include=v;render();}
+function bkCancel(){UPB={step:'upload',files:[]};render();}
+function bkSaveAll(){
+  const sel=UPB.files.filter(f=>f.include&&f.date&&!f.err);
+  if(!sel.length){alert('No files selected');return;}
+  const dates=sel.map(f=>f.date);
+  if(new Set(dates).size!==dates.length){alert('Two selected files have the same date — untick one.');return;}
+  const rep=sel.filter(f=>f.dup).length;
+  if(rep&&!confirm(rep+' day(s) already have Sales/Day Sales saved.\nReplace them with the new files?'))return;
+  let nS=0,nD=0;
+  sel.forEach(f=>{
+    if(f.dup){D.sales=D.sales.filter(r=>r.date!==f.date);D.daySales=D.daySales.filter(r=>r.date!==f.date);}
+    const iS=compactItems(_bkItems(f.cS)),iD=compactItems(_bkItems(f.cD));
+    if(Object.keys(iS).length){D.sales=[{id:gid(),date:f.date,notes:f.name,items:iS},...D.sales];nS++;}
+    if(Object.keys(iD).length){D.daySales=[{id:gid(),date:f.date,notes:f.name,items:iD},...D.daySales];nD++;}
+  });
+  save();UPB={step:'upload',files:[]};
+  showToast('✅ Saved '+sel.length+' days · Sales '+nS+' · Day Sales '+nD);
+  render();
+}
+function renderBulkUploadCard(){
+  return`<div class="card" style="border:2px solid #6A1B9A;background:#F3E5F5">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+      <span style="font-size:18px">📚</span>
+      <div style="font-size:14px;font-weight:800;color:#6A1B9A">Bulk Upload — Multiple Files</div>
+    </div>
+    <div style="font-size:11px;color:#6A1B9A;margin-bottom:8px">حدد كذا ملف مرة وحدة — التاريخ بينقرا من الملف (أو من اسمه)، وكل ملف بينحفظ Sales (Col C) + Day Sales (Col D) لتاريخه</div>
+    <div class="upload-zone" id="uz-bulk" onclick="document.getElementById('fi-bulk').click()"
+      ondragover="event.preventDefault();this.classList.add('drag')" ondragleave="this.classList.remove('drag')" ondrop="handleDropBulk(event)"
+      style="border-color:#6A1B9A;background:#fff;padding:12px">
+      <input type="file" id="fi-bulk" accept=".xlsx,.xls,.csv" multiple onchange="handleFilesBulk(this)" style="display:none">
+      <div style="font-size:26px;margin-bottom:4px">🗂️</div>
+      <div style="font-size:13px;font-weight:700;color:#6A1B9A">Select files</div>
+      <div style="font-size:10px;color:#78909C">Col B = Name | Col C = Sales | Col D = Day Sales</div>
+    </div></div>`;
+}
+function renderBulkReview(){
+  const fs=UPB.files;const nSel=fs.filter(f=>f.include&&f.date&&!f.err).length;
+  const srcLbl={sheet:'📋 from file',name:'📄 from name',manual:'✏️ manual'};
+  let h=`<div class="card" style="border:1.5px solid #CE93D8;padding:8px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+      <div><div style="font-size:14px;font-weight:800;color:#6A1B9A">📚 Bulk Review (${fs.length} files)</div>
+        <div style="font-size:10px;color:#78909C">تأكد من التواريخ قبل الحفظ</div></div>
+      <div style="display:flex;gap:5px">
+        <button class="btn" style="background:#ECEFF1;color:#546E7A;font-size:11px" onclick="bkCancel()">✕ Cancel</button>
+        <button class="btn" style="background:#6A1B9A;color:#fff;font-size:11px;padding:7px 12px" onclick="bkSaveAll()" ${nSel?'':'disabled'}>💾 Save ${nSel}</button>
+      </div></div></div>`;
+  fs.forEach((f,i)=>{
+    const warn=f.err?`<span class="badge" style="background:#FFEBEE;color:#C62828">❌ ${_bkEsc(f.err)}</span>`
+      :!f.date?`<span class="badge" style="background:#FFEBEE;color:#C62828">⚠️ No date — set it</span>`
+      :f.batchDup?`<span class="badge" style="background:#FFF3E0;color:#E65100">⚠️ Same date as another file</span>`
+      :f.dup?`<span class="badge" style="background:#FFF3E0;color:#E65100">⚠️ Already saved — tick to replace</span>`:'';
+    const un=f.err?[]:[...new Set([...(f.uS||[]),...(f.uD||[])].map(u=>u.name))];
+    h+=`<div class="card" style="padding:7px 8px;margin-bottom:6px;border:1.5px solid ${f.include?'#CE93D8':'#ECEFF1'};opacity:${f.include?1:.75}">
+      <div style="display:flex;align-items:center;gap:6px">
+        <input type="checkbox" ${f.include?'checked':''} ${f.err||!f.date?'disabled':''} onchange="bkToggle(${i},this.checked)" style="width:18px;height:18px;flex-shrink:0">
+        <div style="flex:1;min-width:0;font-size:11px;font-weight:700;color:#37474F;word-break:break-all">${_bkEsc(f.name)}</div>
+      </div>
+      ${f.err?'':`<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:5px">
+        <input class="fi" type="date" value="${f.date}" onchange="bkSetDate(${i},this.value)" style="font-size:11px;padding:3px 5px;${f.date?'':'border-color:#E53935'}">
+        ${f.src?`<span style="font-size:9px;color:#78909C">${srcLbl[f.src]||''}</span>`:''}
+        ${f.alt?`<button class="btn" style="background:#EDE7F6;color:#4527A0;font-size:9px;padding:2px 6px;min-height:0" onclick="bkSetDate(${i},'${f.alt}')">name: ${formatDateShort(f.alt)}</button>`:''}
+      </div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:5px">
+        <span class="badge" style="background:#FFFDE7;color:#F57F17">📤 Sales ${f.kgS.toFixed(1)} KG</span>
+        <span class="badge" style="background:#FCE4EC;color:#AD1457">☀️ Day ${f.kgD.toFixed(1)} KG</span>
+        ${un.length?`<span class="badge" style="background:#FFEBEE;color:#C62828">❌ ${un.length} unmatched</span>`:''}
+      </div>
+      ${un.length?`<div style="font-size:9px;color:#C62828;margin-top:3px;word-break:break-word">${un.slice(0,6).map(_bkEsc).join(' · ')}${un.length>6?' …':''}</div>`:''}`}
+      ${warn?`<div style="margin-top:5px">${warn}</div>`:''}
+    </div>`;
+  });
+  return h;
+}
+
 // ─── Day Sales (end-of-day sales after inventory) ────
 function renderDaySalesTab(){return UPD.step==='upload'?renderDaySalesUpload():renderDaySalesResult();}
 function renderDaySalesUpload(){

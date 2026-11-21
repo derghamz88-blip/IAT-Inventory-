@@ -693,7 +693,7 @@ function renderList(){
     <div><h2 style="margin:0;font-size:16px;color:${inf.color}">${inf.emoji} ${inf.ar}</h2>
     <p style="margin:2px 0 0;color:#78909C;font-size:11px">${recs.length} record(s)${filtered?' (filtered)':''}</p></div>
     <div style="display:flex;gap:5px;flex-wrap:wrap">
-      ${S.tab==='receivables'?`<button class="btn" style="background:#2E7D32;color:#fff;padding:7px 16px" onclick="CWC_EXPECTED=0;CWC_ROWS=[{id:1,sh:'',ctns:'',gross:'',cwt:''}];CWC_ID=1;RC={supplier:'',date:RC.date||new Date().toISOString().split('T')[0],temp:'',ctns:{},sizePcs:{},smallPcs:10,largePcs:8,cuts:{},extraItems:{}};S.view='receipt';render()">📥 + New Receivables</button><button class="btn" style="background:#689F38;color:#fff;padding:7px 12px" onclick="brrStart()">🧺 + Baskets</button>`:`<button class="btn" style="background:${inf.color};color:#fff;padding:7px 16px" onclick="startNew()">+ New ${inf.ar}</button>`}
+      ${S.tab==='receivables'?`<button class="btn" style="background:#2E7D32;color:#fff;padding:7px 16px" onclick="CWC_EXPECTED=0;CWC_ROWS=[{id:1,sh:'',ctns:'',gross:'',cwt:''}];CWC_ID=1;RC={supplier:'',date:RC.date||new Date().toISOString().split('T')[0],temp:'',ctns:{},sizePcs:{},smallPcs:10,largePcs:8,cuts:{},extraItems:{}};S.view='receipt';render()">📥 + New Receivables</button>`:`<button class="btn" style="background:${inf.color};color:#fff;padding:7px 16px" onclick="startNew()">+ New ${inf.ar}</button>`}
     </div></div>`;
   if(!recs.length){
     h+=`<div class="empty" style="border:2px dashed ${inf.border}"><div style="font-size:36px;margin-bottom:7px">${inf.emoji}</div>
@@ -1002,6 +1002,10 @@ function renderReceiptCalc(){
         <button class="btn" style="background:${inf.color};color:#fff;padding:7px 14px;font-size:11px" onclick="saveReceiptAsRec()">💾 Save</button>
       </div>
     </div>
+    ${_editRecId?'':`<div style="display:flex;gap:4px;margin-bottom:8px">
+      <button class="btn" style="flex:1;background:#1565C0;color:#fff;font-size:11px">📦 Cartons</button>
+      <button class="btn" style="flex:1;background:#ECEFF1;color:#546E7A;font-size:11px" onclick="brrStart()">🧺 Baskets (Al Ghurair)</button>
+    </div>`}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
       <div style="flex:2;min-width:120px"><div style="font-size:9px;color:#90A4AE;margin-bottom:2px">SUPPLIER</div>
         <input class="fi" type="text" placeholder="Supplier name" value="${RC.supplier||''}" oninput="RC.supplier=this.value" style="width:100%;font-size:12px"></div>
@@ -1096,148 +1100,181 @@ function saveReceiptAsRec(){
   _editRecId=null;
 }
 
-// ═══ AL BARIR — BASKET (سلل) RECEIPT ═══════════════════
-// Bulk chicken in baskets by size class. Net = Gross − Baskets × Basket weight.
-// Two price groups: size ≤ split (default 1300g) = Group A, above = Group B (1400g+).
+// ═══ AL GHURAIR — BASKET (سلل) RECEIPT ═══════════════════
+// One receipt = what the delivery note says (Declared) + our own basket weighing (Net), compared per item.
+// Items: whole chicken by size (key 'sz:900') or other products (key 'p:Liver').
+// Net = Gross − Baskets × Basket weight. Whole chicken split: Small ≤ split (1300g) / Large > split.
 const SK_BRR='chk-brr-v1';
-let BRR_CFG={tare:1.7,split:1300,priceA:'',priceB:''};
+let BRR_CFG={tare:1.7,split:1300};
 function loadBRR(){try{const s=localStorage.getItem(SK_BRR);if(s)BRR_CFG={...BRR_CFG,...JSON.parse(s)};else{const sl=(typeof NWC_TYPES!=='undefined')&&NWC_TYPES.find(t=>t.key==='salle');if(sl&&sl.wt)BRR_CFG.tare=sl.wt;}}catch(e){}}
 function saveBRRCfg(){try{localStorage.setItem(SK_BRR,JSON.stringify(BRR_CFG));}catch(e){}}
 let BRR=null,BRR_RID=0;
-function _brrNew(){loadBRR();BRR_RID=1;return{editId:null,supplier:'Al Barir',date:new Date().toISOString().split('T')[0],temp:'',
-  tare:String(BRR_CFG.tare),split:String(BRR_CFG.split),priceA:'',priceB:'',invA:'',invB:'',
-  rows:[{id:1,size:900,n:'',gross:''}]};}
-function brrStart(){BRR=_brrNew();S.view='barir';render();}
+function _brrId(){return ++BRR_RID;}
+function _brrNew(){loadBRR();BRR_RID=0;return{editId:null,supplier:'Al Ghurair',date:new Date().toISOString().split('T')[0],temp:'',
+  tare:String(BRR_CFG.tare),split:String(BRR_CFG.split),
+  decl:[{id:_brrId(),key:'sz:900',kg:''}],rows:[{id:_brrId(),key:'sz:900',n:'',gross:''}]};}
+function brrStart(){BRR=_brrNew();if(typeof RC!=='undefined'&&RC.date)BRR.date=RC.date;S.view='barir';render();}
 function _brrN(v){return parseFloat(normalizeNum(v))||0;}
+function _brrIsSize(k){return String(k).startsWith('sz:');}
+function _brrSize(k){return +String(k).slice(3);}
+function _brrLbl(k){return _brrIsSize(k)?_brrSize(k)+'g':String(k).slice(2);}
+function _brrOtherProds(){const seen=new Set();return(CUT_PRODUCTS||[]).filter(c=>c.unit!=='pcs'&&c.prod&&!seen.has(c.prod)&&seen.add(c.prod)).map(c=>c.prod);}
+function _brrOpts(sel){
+  const sz=REC_SIZES.filter(s=>s>=500).map(s=>`<option value="sz:${s}"${sel==='sz:'+s?' selected':''}>${s}g</option>`).join('');
+  const ot=_brrOtherProds().map(p=>`<option value="p:${p}"${sel==='p:'+p?' selected':''}>${p}</option>`).join('');
+  return`<optgroup label="🐔 Whole chicken">${sz}</optgroup><optgroup label="Other items">${ot}</optgroup>`;
+}
 function brrCalc(b){
   b=b||BRR;const tare=_brrN(b.tare),split=_brrN(b.split)||1300;
-  const A={n:0,gross:0,net:0},B={n:0,gross:0,net:0},bySize={};
-  const rows=b.rows.map(r=>{
-    const n=_brrN(r.n),g=_brrN(r.gross),net=g>0?g-n*tare:0;const grp=(+r.size<=split)?'A':'B';
-    if(g>0||n>0){const G=grp==='A'?A:B;G.n+=n;G.gross+=g;G.net+=net;
-      const k=+r.size;if(!bySize[k])bySize[k]={n:0,gross:0,net:0};bySize[k].n+=n;bySize[k].gross+=g;bySize[k].net+=net;}
-    return{...r,nN:n,gN:g,net,grp};
-  });
-  const pA=_brrN(b.priceA),pB=_brrN(b.priceB),iA=_brrN(b.invA),iB=_brrN(b.invB);
-  return{rows,A,B,bySize,split,tare,total:A.net+B.net,amtA:A.net*pA,amtB:B.net*pB,pA,pB,iA,iB,
-    dA:iA?A.net-iA:null,dB:iB?B.net-iB:null};
+  const by={};const get=k=>by[k]||(by[k]={decl:0,n:0,gross:0,net:0,weighed:false});
+  (b.decl||[]).forEach(d=>{const kg=_brrN(d.kg);if(kg>0)get(d.key).decl+=kg;});
+  const rows=(b.rows||[]).map(r=>{const n=_brrN(r.n),g=_brrN(r.gross),net=g>0?g-n*tare:0;
+    if(g>0){const x=get(r.key);x.n+=n;x.gross+=g;x.net+=net;x.weighed=true;}
+    return{...r,nN:n,gN:g,net};});
+  const grp=f=>{const keys=Object.keys(by).filter(f).sort((a,c)=>_brrIsSize(a)&&_brrIsSize(c)?_brrSize(a)-_brrSize(c):a.localeCompare(c));
+    const t={keys,decl:0,n:0,gross:0,net:0};keys.forEach(k=>{t.decl+=by[k].decl;t.n+=by[k].n;t.gross+=by[k].gross;t.net+=by[k].net;});return t;};
+  const S1=grp(k=>_brrIsSize(k)&&_brrSize(k)<=split),L1=grp(k=>_brrIsSize(k)&&_brrSize(k)>split),O1=grp(k=>!_brrIsSize(k));
+  return{rows,by,split,tare,Small:S1,Large:L1,Other:O1,
+    totDecl:S1.decl+L1.decl+O1.decl,totNet:S1.net+L1.net+O1.net,totN:S1.n+L1.n+O1.n};
 }
-function _brrDiff(d){if(d===null)return'';const ok=Math.abs(d)<0.5;return`<span style="font-weight:700;color:${ok?'#2E7D32':'#C62828'}">${ok?'✅ OK':(d>0?'+':'')+d.toFixed(2)+' KG'}</span>`;}
+function _brrDiffTxt(net,decl,weighed){if(!decl||!weighed)return'—';const d=net-decl;return Math.abs(d)<0.5?'✅':(d>0?'+':'')+d.toFixed(2);}
+function _brrDiffCol(net,decl,weighed){if(!decl||!weighed)return'#B0BEC5';return Math.abs(net-decl)<0.5?'#2E7D32':'#C62828';}
 function _brrSummaryHTML(c){
-  const sizes=Object.keys(c.bySize).map(Number).sort((a,b)=>a-b);
-  const grp=(lbl,G,col,bg,bd,list,inv,d)=>`<div style="background:${bg};border:1px solid ${bd};border-radius:8px;padding:6px 8px;margin-bottom:6px">
+  const grp=(lbl,G,col,bg,bd)=>{if(!G.keys.length)return'';
+    const anyW=G.keys.some(k=>c.by[k].weighed);
+    return`<div style="background:${bg};border:1px solid ${bd};border-radius:8px;padding:6px 7px;margin-bottom:6px">
     <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px">
       <span style="font-size:11px;font-weight:800;color:${col}">${lbl}</span>
-      <span style="font-size:17px;font-weight:800;color:${col}">${G.net.toFixed(2)} <span style="font-size:10px">KG net</span></span>
-    </div>
-    <div style="font-size:9px;color:#546E7A;margin-bottom:${list.length?4:0}px">${G.n} baskets · gross ${G.gross.toFixed(2)} KG${inv?` · Invoice ${inv} → ${_brrDiff(d)}`:''}</div>
-    ${list.length?`<table style="width:100%;border-collapse:collapse;font-size:11px;background:#fff;border-radius:6px;overflow:hidden">
-      <tr style="color:#90A4AE;font-size:9px"><td style="padding:2px 5px">Size</td><td style="text-align:center">Baskets</td><td style="text-align:center">Gross</td><td style="text-align:right;padding-right:5px">Net KG</td></tr>
-      ${list.map(sz=>`<tr style="border-top:1px solid #F0F0F0"><td style="padding:3px 5px;font-weight:700">${sz}g</td><td style="text-align:center">${c.bySize[sz].n}</td><td style="text-align:center;color:#78909C">${c.bySize[sz].gross.toFixed(2)}</td><td style="text-align:right;padding-right:5px;font-weight:700;color:${col}">${c.bySize[sz].net.toFixed(2)}</td></tr>`).join('')}
-    </table>`:''}
-  </div>`;
-  return grp('🐣 Small ≤ '+c.split+'g',c.A,'#1565C0','#E3F2FD','#90CAF9',sizes.filter(x=>x<=c.split),c.iA,c.dA)
-    +grp('🐔 Large > '+c.split+'g',c.B,'#E65100','#FFF3E0','#FFCC80',sizes.filter(x=>x>c.split),c.iB,c.dB)
-    +`<div style="display:flex;justify-content:space-between;align-items:center;background:#E8F5E9;border-radius:8px;padding:6px 10px">
-    <span style="font-size:11px;font-weight:700;color:#455A64">Total net · ${c.A.n+c.B.n} baskets</span>
-    <span style="font-size:15px;font-weight:800;color:#2E7D32">${c.total.toFixed(2)} KG</span></div>`;
+      <span style="font-size:16px;font-weight:800;color:${col}">${G.net.toFixed(2)} <span style="font-size:9px">KG net</span></span></div>
+    <div style="font-size:9px;color:#546E7A;margin-bottom:4px">${G.n} baskets · declared ${G.decl.toFixed(2)} KG${G.decl&&anyW?` · diff <b style="color:${_brrDiffCol(G.net,G.decl,1)}">${_brrDiffTxt(G.net,G.decl,1)}</b>`:''}</div>
+    <table style="width:100%;border-collapse:collapse;font-size:11px;background:#fff">
+      <tr style="color:#90A4AE;font-size:9px"><td style="padding:2px 4px">Item</td><td style="text-align:center">Declared</td><td style="text-align:center">🧺</td><td style="text-align:center">Net</td><td style="text-align:right;padding-right:4px">Diff</td></tr>
+      ${G.keys.map(k=>{const x=c.by[k];return`<tr style="border-top:1px solid #F0F0F0">
+        <td style="padding:3px 4px;font-weight:700">${_brrLbl(k)}</td>
+        <td style="text-align:center;color:#546E7A">${x.decl?x.decl.toFixed(2):'—'}</td>
+        <td style="text-align:center;color:#78909C">${x.weighed?x.n:'—'}</td>
+        <td style="text-align:center;font-weight:700;color:${col}">${x.weighed?x.net.toFixed(2):'—'}</td>
+        <td style="text-align:right;padding-right:4px;font-weight:700;color:${_brrDiffCol(x.net,x.decl,x.weighed)}">${_brrDiffTxt(x.net,x.decl,x.weighed)}</td></tr>`;}).join('')}
+    </table></div>`;};
+  const tD=c.totNet-c.totDecl;
+  return grp('🐣 Small ≤ '+c.split+'g',c.Small,'#1565C0','#E3F2FD','#90CAF9')
+    +grp('🐔 Large > '+c.split+'g',c.Large,'#E65100','#FFF3E0','#FFCC80')
+    +grp('🫀 Other items',c.Other,'#6A1B9A','#F3E5F5','#CE93D8')
+    +`<div style="background:#E8F5E9;border-radius:8px;padding:6px 10px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span style="font-size:11px;font-weight:700;color:#455A64">Total net · ${c.totN} baskets</span>
+        <span style="font-size:15px;font-weight:800;color:#2E7D32">${c.totNet.toFixed(2)} KG</span></div>
+      ${c.totDecl?`<div style="display:flex;justify-content:space-between;font-size:10px;color:#546E7A;margin-top:2px"><span>Declared ${c.totDecl.toFixed(2)} KG</span><b style="color:${Math.abs(tD)<0.5?'#2E7D32':'#C62828'}">${Math.abs(tD)<0.5?'✅ OK':(tD>0?'+':'')+tD.toFixed(2)+' KG'}</b></div>`:''}
+    </div>`;
 }
 function renderBarir(){
   if(!BRR)BRR=_brrNew();
   const b=BRR,c=brrCalc();
-  const sizeOpts=sel=>REC_SIZES.filter(s=>s>=500).map(s=>`<option value="${s}"${+sel===s?' selected':''}>${s}g</option>`).join('');
-  const rowsH=c.rows.map((r,i)=>`<div style="display:flex;align-items:center;gap:4px;padding:4px 5px;border-radius:7px;margin-bottom:3px;background:${r.gN>0?(r.grp==='A'?'#E3F2FD':'#FFF3E0'):'#FAFAFA'}">
-      <span style="font-size:9px;color:#B0BEC5;width:14px">${i+1}</span>
-      <select class="fi" style="width:74px;font-size:12px;padding:4px 2px" onchange="brrSet(${r.id},'size',this.value);render()">${sizeOpts(r.size)}</select>
-      <input class="fi" type="tel" inputmode="decimal" placeholder="🧺" value="${r.n}" style="width:52px;text-align:center;font-size:13px;font-weight:700;padding:4px"
+  const declH=b.decl.map(d=>`<div style="display:flex;align-items:center;gap:4px;margin-bottom:3px">
+      <select class="fi" style="flex:1;font-size:12px;padding:4px 2px" onchange="brrSetD(${d.id},'key',this.value);render()">${_brrOpts(d.key)}</select>
+      <input class="fi" type="tel" inputmode="decimal" placeholder="KG" value="${d.kg}" style="width:90px;text-align:center;font-size:13px;font-weight:700;padding:4px"
+        oninput="brrSetD(${d.id},'kg',this.value)" onblur="brrUpd()" enterkeyhint="next"
+        onkeydown="if(event.key==='Enter'){event.preventDefault();brrUpd();brrAddDecl();}">
+      ${b.decl.length>1?`<button tabindex="-1" onclick="brrDelDecl(${d.id})" style="border:none;background:none;color:#EF9A9A;font-size:15px;cursor:pointer;padding:0 2px">×</button>`:''}
+    </div>`).join('');
+  const rowsH=c.rows.map((r,i)=>`<div style="display:flex;align-items:center;gap:4px;padding:3px 4px;border-radius:7px;margin-bottom:3px;background:${r.gN>0?'#E8F5E9':'#FAFAFA'}">
+      <select class="fi" style="width:84px;font-size:12px;padding:4px 2px" onchange="brrSet(${r.id},'key',this.value);render()">${_brrOpts(r.key)}</select>
+      <input class="fi" type="tel" inputmode="decimal" placeholder="🧺" value="${r.n}" style="width:46px;text-align:center;font-size:13px;font-weight:700;padding:4px"
         oninput="brrSet(${r.id},'n',this.value)" onblur="brrUpd()" enterkeyhint="next"
         onkeydown="if(event.key==='Enter'){event.preventDefault();this.nextElementSibling.focus();}">
-      <input class="fi" type="tel" inputmode="decimal" placeholder="Gross KG" value="${r.gross}" style="flex:1;min-width:70px;text-align:center;font-size:13px;font-weight:700;padding:4px"
+      <input class="fi" type="tel" inputmode="decimal" placeholder="Gross" value="${r.gross}" style="flex:1;min-width:60px;text-align:center;font-size:13px;font-weight:700;padding:4px"
         oninput="brrSet(${r.id},'gross',this.value)" onblur="brrUpd()" enterkeyhint="next"
-        onkeydown="if(event.key==='Enter'){event.preventDefault();brrUpd();brrAddRow(true);}">
-      <span id="brr-net-${r.id}" style="font-size:11px;font-weight:700;color:#2E7D32;min-width:52px;text-align:right">${r.gN>0?r.net.toFixed(2):''}</span>
+        onkeydown="if(event.key==='Enter'){event.preventDefault();brrUpd();brrAddRow();}">
+      <span id="brr-net-${r.id}" style="font-size:11px;font-weight:700;color:#2E7D32;min-width:48px;text-align:right">${r.gN>0?r.net.toFixed(2):''}</span>
       ${b.rows.length>1?`<button tabindex="-1" onclick="brrDelRow(${r.id})" style="border:none;background:none;color:#EF9A9A;font-size:15px;cursor:pointer;padding:0 2px">×</button>`:''}
     </div>`).join('');
   const inp=(lbl,f,w,ph)=>`<div style="width:${w}"><div style="font-size:9px;color:#90A4AE;margin-bottom:1px">${lbl}</div>
     <input class="fi" type="tel" inputmode="decimal" placeholder="${ph||''}" value="${b[f]}" style="width:100%;font-size:12px;padding:4px" oninput="BRR.${f}=normalizeNum(this.value)" onblur="brrUpd()"></div>`;
   return`<div class="card" style="border:1.5px solid #A5D6A7;padding:8px">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px">
-      <h2 style="margin:0;font-size:14px;color:#2E7D32">🧺 ${b.editId?'Edit ':''}Basket Receipt</h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+      <h2 style="margin:0;font-size:14px;color:#2E7D32">📋 Fresh Chicken Receipt</h2>
       <div style="display:flex;gap:4px">
-        <button class="btn" style="background:#ECEFF1;color:#546E7A;font-size:11px" onclick="BRR=null;S.view='list';render()">← Back</button>
+        <button class="btn" style="background:#ECEFF1;color:#546E7A;font-size:11px" onclick="BRR=null;_editRecId=null;S.view='list';render()">← Back</button>
         <button class="btn" style="background:#2E7D32;color:#fff;font-size:11px;padding:7px 14px" onclick="brrSave()">💾 Save</button>
       </div></div>
+    <div style="display:flex;gap:4px;margin-bottom:7px">
+      <button class="btn" style="flex:1;background:#ECEFF1;color:#546E7A;font-size:11px" onclick="${b.editId?'':"BRR=null;S.view='receipt';render()"}" ${b.editId?'disabled':''}>📦 Cartons</button>
+      <button class="btn" style="flex:1;background:#689F38;color:#fff;font-size:11px">🧺 Baskets (Al Ghurair)</button>
+    </div>
     <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:flex-end">
       <div style="flex:1;min-width:100px"><div style="font-size:9px;color:#90A4AE;margin-bottom:1px">SUPPLIER</div>
         <input class="fi" type="text" value="${(b.supplier||'').replace(/"/g,'&quot;')}" oninput="BRR.supplier=this.value" style="width:100%;font-size:12px;padding:4px"></div>
       <div><div style="font-size:9px;color:#90A4AE;margin-bottom:1px">DATE</div>
         <input class="fi" type="date" value="${b.date}" onchange="BRR.date=this.value" style="font-size:12px;padding:3px"></div>
-      ${inp('TEMP °C','temp','50px','—')}
-    </div>
-    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;background:#F1F8E9;padding:5px 6px;border-radius:7px">
-      ${inp('🧺 Basket KG','tare','72px')}
-      ${inp('Split ≤ g','split','64px')}
+      ${inp('TEMP °C','temp','46px','—')}
+      ${inp('🧺 KG','tare','52px')}
+      ${inp('Split ≤g','split','54px')}
     </div></div>
   <div class="card" style="padding:8px">
-    <div style="display:flex;gap:4px;font-size:9px;color:#90A4AE;padding:0 5px 3px 23px">
-      <span style="width:74px">Size</span><span style="width:52px;text-align:center">Baskets</span><span style="flex:1;text-align:center">Gross KG</span><span style="min-width:52px;text-align:right">Net</span></div>
-    <div id="brr-rows">${rowsH}</div>
-    <button onclick="brrAddRow(true)" style="width:100%;padding:7px;border:1.5px dashed #A5D6A7;background:#F1F8E9;border-radius:8px;color:#2E7D32;font-size:12px;font-weight:600;cursor:pointer;margin-top:3px">+ Add batch</button>
+    <div style="font-size:11px;font-weight:700;color:#37474F;margin-bottom:5px">📄 Received — as per delivery note</div>
+    <div id="brr-decl">${declH}</div>
+    <button onclick="brrAddDecl()" style="width:100%;padding:6px;border:1.5px dashed #B0BEC5;background:#FAFAFA;border-radius:8px;color:#546E7A;font-size:11px;font-weight:600;cursor:pointer">+ Add item</button>
   </div>
   <div class="card" style="padding:8px">
-    <div id="brr-sum">${_brrSummaryHTML(c)}</div>
-    <div style="display:flex;gap:5px;margin-top:6px">
-      ${inp('Invoice KG — Small','invA','50%','optional')}
-      ${inp('Invoice KG — Large','invB','50%','optional')}
-    </div>
-  </div>`;
+    <div style="font-size:11px;font-weight:700;color:#E65100;margin-bottom:4px">⚖️ Our weighing (baskets)</div>
+    <div style="display:flex;gap:4px;font-size:9px;color:#90A4AE;padding:0 4px 2px">
+      <span style="width:84px">Item</span><span style="width:46px;text-align:center">Baskets</span><span style="flex:1;text-align:center">Gross KG</span><span style="min-width:48px;text-align:right">Net</span></div>
+    <div id="brr-rows">${rowsH}</div>
+    <button onclick="brrAddRow()" style="width:100%;padding:6px;border:1.5px dashed #FFB74D;background:#FFF8E1;border-radius:8px;color:#E65100;font-size:11px;font-weight:600;cursor:pointer;margin-top:2px">+ Add batch</button>
+  </div>
+  <div class="card" style="padding:8px"><div style="font-size:11px;font-weight:700;color:#2E7D32;margin-bottom:5px">✅ Check</div><div id="brr-sum">${_brrSummaryHTML(c)}</div></div>`;
 }
-function brrSet(id,f,v){const r=BRR.rows.find(x=>x.id===id);if(!r)return;r[f]=f==='size'?+v:normalizeNum(v);}
+function brrSet(id,f,v){const r=BRR.rows.find(x=>x.id===id);if(r)r[f]=f==='key'?v:normalizeNum(v);}
+function brrSetD(id,f,v){const r=BRR.decl.find(x=>x.id===id);if(r)r[f]=f==='key'?v:normalizeNum(v);}
 function brrUpd(){
   if(!BRR)return;const c=brrCalc();
-  c.rows.forEach(r=>{const el=document.getElementById('brr-net-'+r.id);if(el){el.textContent=r.gN>0?r.net.toFixed(2):'';const row=el.parentElement;if(row)row.style.background=r.gN>0?(r.grp==='A'?'#E3F2FD':'#FFF3E0'):'#FAFAFA';}});
+  c.rows.forEach(r=>{const el=document.getElementById('brr-net-'+r.id);if(el){el.textContent=r.gN>0?r.net.toFixed(2):'';if(el.parentElement)el.parentElement.style.background=r.gN>0?'#E8F5E9':'#FAFAFA';}});
   const s=document.getElementById('brr-sum');if(s)s.innerHTML=_brrSummaryHTML(c);
 }
-function brrAddRow(focus){
-  const last=BRR.rows[BRR.rows.length-1];
-  BRR_RID=Math.max(BRR_RID,...BRR.rows.map(r=>r.id))+1;
-  BRR.rows.push({id:BRR_RID,size:last?last.size:900,n:'',gross:''});
-  render();
-  if(focus)setTimeout(()=>{const rs=document.getElementById('brr-rows');const ins=rs?rs.querySelectorAll('input'):[];if(ins.length)ins[ins.length-2].focus();},60);
-}
-function brrDelRow(id){BRR.rows=BRR.rows.filter(r=>r.id!==id);if(!BRR.rows.length)BRR.rows=[{id:++BRR_RID,size:900,n:'',gross:''}];render();}
+function _brrFocusLast(boxId,offset){setTimeout(()=>{const bx=document.getElementById(boxId);const ins=bx?bx.querySelectorAll('input'):[];if(ins.length)ins[Math.max(0,ins.length-offset)].focus();},60);}
+function _brrNextKey(k){if(!_brrIsSize(k))return k;const s=_brrSize(k)+100;return REC_SIZES.includes(s)?'sz:'+s:k;}
+function brrAddRow(){const last=BRR.rows[BRR.rows.length-1];BRR.rows.push({id:_brrId(),key:last?last.key:'sz:900',n:'',gross:''});render();_brrFocusLast('brr-rows',2);}
+function brrDelRow(id){BRR.rows=BRR.rows.filter(r=>r.id!==id);if(!BRR.rows.length)BRR.rows=[{id:_brrId(),key:'sz:900',n:'',gross:''}];render();}
+function brrAddDecl(){const last=BRR.decl[BRR.decl.length-1];BRR.decl.push({id:_brrId(),key:last?_brrNextKey(last.key):'sz:900',kg:''});render();_brrFocusLast('brr-decl',1);}
+function brrDelDecl(id){BRR.decl=BRR.decl.filter(r=>r.id!==id);if(!BRR.decl.length)BRR.decl=[{id:_brrId(),key:'sz:900',kg:''}];render();}
 function brrSave(){
   const c=brrCalc();
-  const rows=c.rows.filter(r=>r.gN>0).map(r=>({size:+r.size,n:r.nN,gross:r.gN,net:+r.net.toFixed(3),grp:r.grp}));
-  if(!rows.length){alert('No data entered!');return;}
-  if(c.rows.some(r=>r.gN>0&&r.nN<=0)&&!confirm('Some batches have 0 baskets (no basket weight deducted). Save anyway?'))return;
+  const decl=BRR.decl.filter(d=>_brrN(d.kg)>0).map(d=>({key:d.key,kg:_brrN(d.kg)}));
+  const rows=c.rows.filter(r=>r.gN>0).map(r=>({key:r.key,n:r.nN,gross:r.gN,net:+r.net.toFixed(3)}));
+  if(!decl.length&&!rows.length){alert('No data entered!');return;}
+  if(rows.some(r=>r.n<=0)&&!confirm('Some batches have 0 baskets (no basket weight deducted). Save anyway?'))return;
   BRR_CFG={tare:c.tare,split:c.split};saveBRRCfg();
-  const r3=n=>+n.toFixed(3);
-  const basket={tare:c.tare,split:c.split,rows,
-    A:{n:c.A.n,gross:r3(c.A.gross),net:r3(c.A.net),invoice:c.iA||undefined},
-    B:{n:c.B.n,gross:r3(c.B.gross),net:r3(c.B.net),invoice:c.iB||undefined},
-    totalNet:r3(c.total),temp:BRR.temp||undefined};
-  const sup=(BRR.supplier||'').trim()||'Al Barir';
-  const rec={id:BRR.editId||gid(),date:BRR.date,notes:'Receivables — '+sup,items:compactItems({Chicken:{kg:c.total.toFixed(3),pcs:''}}),basket};
-  const clean=JSON.parse(JSON.stringify(rec)); // drop undefined (Firestore)
-  if(BRR.editId){const i=D.receivables.findIndex(x=>x.id===BRR.editId);if(i>=0)D.receivables[i]={...D.receivables[i],...clean};else D.receivables=[clean,...D.receivables];}
-  else D.receivables=[clean,...D.receivables];
-  const was=!!BRR.editId;BRR=null;save();S.view='list';render();
-  showToast(was?'✅ Basket receipt updated':'✅ Basket receipt saved — '+c.total.toFixed(2)+' KG');
+  // Inventory items: delivery-note KG per item (like the carton receipt); if an item wasn't declared, use our net
+  const items={};
+  Object.entries(c.by).forEach(([k,x])=>{const kg=x.decl>0?x.decl:x.net;if(kg<=0)return;const p=_brrIsSize(k)?'Chicken':k.slice(2);
+    const cur=parseFloat(items[p]?.kg)||0;items[p]={kg:(cur+kg).toFixed(3),pcs:''};});
+  const r3=n=>+n.toFixed(3);const g=G=>({decl:r3(G.decl),n:G.n,net:r3(G.net)});
+  const basket={tare:c.tare,split:c.split,decl,rows,small:g(c.Small),large:g(c.Large),other:g(c.Other),
+    totalDecl:r3(c.totDecl),totalNet:r3(c.totNet),temp:BRR.temp||undefined};
+  const sup=(BRR.supplier||'').trim()||'Al Ghurair';
+  const rec=JSON.parse(JSON.stringify({id:BRR.editId||gid(),date:BRR.date,notes:'Receivables — '+sup,items:compactItems(items),basket}));
+  if(BRR.editId){const i=D.receivables.findIndex(x=>x.id===BRR.editId);if(i>=0){const old={...D.receivables[i]};delete old.ctns;delete old.sizePcs;delete old.directKg;D.receivables[i]={...old,...rec};}else D.receivables=[rec,...D.receivables];}
+  else D.receivables=[rec,...D.receivables];
+  const was=!!BRR.editId;BRR=null;_editRecId=null;save();S.view='list';render();
+  showToast(was?'✅ Receipt updated':'✅ Receipt saved — net '+c.totNet.toFixed(2)+' KG');
 }
+// older saved shape used {size} instead of {key}
+function _brrK(x){return x.key||('sz:'+x.size);}
 function brrEdit(recId){
   const r=D.receivables.find(x=>x.id===recId);if(!r||!r.basket)return;const k=r.basket;
   BRR_RID=0;
-  BRR={editId:r.id,supplier:(r.notes||'').replace(/^Receivables\s*[—\-]\s*/,'').trim()||'Al Barir',date:r.date,temp:k.temp||'',
-    tare:String(k.tare),split:String(k.split),priceA:'',priceB:'',invA:String(k.A?.invoice||''),invB:String(k.B?.invoice||''),
-    rows:k.rows.map(x=>({id:++BRR_RID,size:x.size,n:String(x.n),gross:String(x.gross)}))};
+  const decl=(k.decl||[]).map(x=>({id:_brrId(),key:x.key,kg:String(x.kg)}));
+  const rows=(k.rows||[]).map(x=>({id:_brrId(),key:_brrK(x),n:String(x.n),gross:String(x.gross)}));
+  BRR={editId:r.id,supplier:(r.notes||'').replace(/^Receivables\s*[—\-]\s*/,'').trim()||'Al Ghurair',date:r.date,temp:k.temp||'',
+    tare:String(k.tare),split:String(k.split),
+    decl:decl.length?decl:[{id:_brrId(),key:'sz:900',kg:''}],rows:rows.length?rows:[{id:_brrId(),key:'sz:900',n:'',gross:''}]};
   S.view='barir';render();
 }
-function _brrRecCalc(r){const k=r.basket;return brrCalc({tare:k.tare,split:k.split,priceA:'',priceB:'',invA:k.A?.invoice||'',invB:k.B?.invoice||'',rows:k.rows.map((x,i)=>({id:i,size:x.size,n:x.n,gross:x.gross}))});}
+function _brrRecCalc(r){const k=r.basket;return brrCalc({tare:k.tare,split:k.split,decl:k.decl||[],rows:(k.rows||[]).map((x,i)=>({id:i,key:_brrK(x),n:x.n,gross:x.gross}))});}
 function renderBasketCardBlock(r){
   return`<div style="margin-bottom:7px;background:#F1F8E9;border-radius:7px;padding:7px;border:1px solid #C5E1A5">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:4px">
-      <div style="font-size:10px;font-weight:700;color:#2E7D32">🧺 Basket Receipt · ${r.basket.tare} kg/basket</div>
+      <div style="font-size:10px;font-weight:700;color:#2E7D32">🧺 Basket check · ${r.basket.tare} kg/basket</div>
       <div style="display:flex;gap:3px">
         <button onclick="brrShare('${r.id}')" style="border:none;background:#25D366;color:#fff;border-radius:5px;padding:2px 8px;cursor:pointer;font-size:10px">💬</button>
         <button onclick="brrEdit('${r.id}')" style="border:none;background:#689F38;color:#fff;border-radius:5px;padding:2px 8px;cursor:pointer;font-size:10px">✏️ Edit</button>
@@ -1248,14 +1285,12 @@ function renderBasketCardBlock(r){
 function brrShare(recId){
   const r=D.receivables.find(x=>x.id===recId);if(!r||!r.basket)return;const c=_brrRecCalc(r);
   const sup=(r.notes||'').replace(/^Receivables\s*[—\-]\s*/,'').trim();
-  const L=['*🧺 Basket Receipt — '+sup+'*','Date: '+r.date,'Basket: '+c.tare+' kg'];
-  const sizes=Object.keys(c.bySize).map(Number).sort((a,b)=>a-b);
-  const g=(lbl,G,list,inv,d)=>{L.push('');L.push('*'+lbl+': '+G.net.toFixed(2)+' kg net* ('+G.n+' baskets)');
-    list.forEach(x=>L.push('   '+x+'g: '+c.bySize[x].n+' baskets → '+c.bySize[x].net.toFixed(2)+' kg'));
-    if(inv)L.push('   Invoice '+inv+' kg → diff '+(d>0?'+':'')+d.toFixed(2)+' kg');};
-  g('Small ≤'+c.split+'g',c.A,sizes.filter(x=>x<=c.split),c.iA,c.dA);
-  g('Large >'+c.split+'g',c.B,sizes.filter(x=>x>c.split),c.iB,c.dB);
-  L.push('');L.push('*Total net: '+c.total.toFixed(2)+' kg*');
+  const L=['*📋 Receipt check — '+sup+'*','Date: '+r.date,'Basket: '+c.tare+' kg','(Declared → Net = Diff)'];
+  const g=(lbl,G)=>{if(!G.keys.length)return;L.push('');L.push('*'+lbl+': '+G.net.toFixed(2)+' kg net* · declared '+G.decl.toFixed(2)+' ('+G.n+' baskets)');
+    G.keys.forEach(k=>{const x=c.by[k];L.push('   '+_brrLbl(k)+': '+(x.decl?x.decl.toFixed(2):'—')+' → '+(x.weighed?x.net.toFixed(2):'—')+' = '+_brrDiffTxt(x.net,x.decl,x.weighed));});};
+  g('Small ≤'+c.split+'g',c.Small);g('Large >'+c.split+'g',c.Large);g('Other items',c.Other);
+  const tD=c.totNet-c.totDecl;
+  L.push('');L.push('*Total net: '+c.totNet.toFixed(2)+' kg*'+(c.totDecl?' · declared '+c.totDecl.toFixed(2)+' · diff '+(tD>0?'+':'')+tD.toFixed(2):''));
   const txt=L.join('\n');
   if(navigator.share)navigator.share({text:txt}).catch(()=>{});else window.open('https://wa.me/?text='+encodeURIComponent(txt));
 }

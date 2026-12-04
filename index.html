@@ -709,6 +709,7 @@ function renderCard(r,inf){
       <div style="flex:1;min-width:80px">
         <div style="font-size:13px;font-weight:700;color:${inf.color}">${r.date}</div>
         ${notesTxt?`<div style="font-size:10px;color:#607D8B;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px">${notesTxt}</div>`:''}
+        ${r.basket?_brrBadge(r):''}
       </div>
       <div style="display:flex;gap:4px;align-items:center">
         <div style="text-align:center;background:#fff;border-radius:7px;padding:3px 8px;min-width:54px">
@@ -1113,7 +1114,7 @@ function _brrId(){return ++BRR_RID;}
 function _brrNew(){loadBRR();BRR_RID=0;return{editId:null,supplier:'Al Ghurair',date:new Date().toISOString().split('T')[0],temp:'',
   tare:String(BRR_CFG.tare),split:String(BRR_CFG.split),
   decl:[{id:_brrId(),key:'sz:900',kg:''}],rows:[{id:_brrId(),key:'sz:900',n:'',gross:''}]};}
-function brrStart(){BRR=_brrNew();if(typeof RC!=='undefined'&&RC.date)BRR.date=RC.date;S.view='barir';render();}
+function brrStart(){BRR=_brrNew();S.view='barir';render();}
 function _brrN(v){return parseFloat(normalizeNum(v))||0;}
 function _brrIsSize(k){return String(k).startsWith('sz:');}
 function _brrSize(k){return +String(k).slice(3);}
@@ -1174,17 +1175,17 @@ function renderBarir(){
       <select class="fi" style="flex:1;font-size:12px;padding:4px 2px" onchange="brrSetD(${d.id},'key',this.value);render()">${_brrOpts(d.key)}</select>
       <input class="fi" type="tel" inputmode="decimal" placeholder="KG" value="${d.kg}" style="width:90px;text-align:center;font-size:13px;font-weight:700;padding:4px"
         oninput="brrSetD(${d.id},'kg',this.value)" onblur="brrUpd()" enterkeyhint="next"
-        onkeydown="if(event.key==='Enter'){event.preventDefault();brrUpd();brrAddDecl();}">
+        onkeydown="if(event.key==='Enter'){event.preventDefault();event.stopPropagation();brrUpd();brrAddDecl();}">
       ${b.decl.length>1?`<button tabindex="-1" onclick="brrDelDecl(${d.id})" style="border:none;background:none;color:#EF9A9A;font-size:15px;cursor:pointer;padding:0 2px">×</button>`:''}
     </div>`).join('');
   const rowsH=c.rows.map((r,i)=>`<div style="display:flex;align-items:center;gap:4px;padding:3px 4px;border-radius:7px;margin-bottom:3px;background:${r.gN>0?'#E8F5E9':'#FAFAFA'}">
       <select class="fi" style="width:84px;font-size:12px;padding:4px 2px" onchange="brrSet(${r.id},'key',this.value);render()">${_brrOpts(r.key)}</select>
       <input class="fi" type="tel" inputmode="decimal" placeholder="🧺" value="${r.n}" style="width:46px;text-align:center;font-size:13px;font-weight:700;padding:4px"
         oninput="brrSet(${r.id},'n',this.value)" onblur="brrUpd()" enterkeyhint="next"
-        onkeydown="if(event.key==='Enter'){event.preventDefault();this.nextElementSibling.focus();}">
+        onkeydown="if(event.key==='Enter'){event.preventDefault();event.stopPropagation();this.nextElementSibling.focus();}">
       <input class="fi" type="tel" inputmode="decimal" placeholder="Gross" value="${r.gross}" style="flex:1;min-width:60px;text-align:center;font-size:13px;font-weight:700;padding:4px"
         oninput="brrSet(${r.id},'gross',this.value)" onblur="brrUpd()" enterkeyhint="next"
-        onkeydown="if(event.key==='Enter'){event.preventDefault();brrUpd();brrAddRow();}">
+        onkeydown="if(event.key==='Enter'){event.preventDefault();event.stopPropagation();brrUpd();brrAddRow();}">
       <span id="brr-net-${r.id}" style="font-size:11px;font-weight:700;color:#2E7D32;min-width:48px;text-align:right">${r.gN>0?r.net.toFixed(2):''}</span>
       ${b.rows.length>1?`<button tabindex="-1" onclick="brrDelRow(${r.id})" style="border:none;background:none;color:#EF9A9A;font-size:15px;cursor:pointer;padding:0 2px">×</button>`:''}
     </div>`).join('');
@@ -1271,6 +1272,13 @@ function brrEdit(recId){
   S.view='barir';render();
 }
 function _brrRecCalc(r){const k=r.basket;return brrCalc({tare:k.tare,split:k.split,decl:k.decl||[],rows:(k.rows||[]).map((x,i)=>({id:i,key:_brrK(x),n:x.n,gross:x.gross}))});}
+function _brrBadge(r){
+  let c;try{c=_brrRecCalc(r);}catch(e){return'';}
+  const d=c.totNet-c.totDecl,ok=Math.abs(d)<0.5,has=c.totDecl>0&&c.totN>0;
+  const txt=!has?'🧺 checked':ok?'🧺 ✅ OK':'🧺 '+(d>0?'+':'')+d.toFixed(2)+' KG';
+  const col=!has?'#546E7A':ok?'#2E7D32':'#C62828',bg=!has?'#ECEFF1':ok?'#E8F5E9':'#FFEBEE';
+  return`<span style="display:inline-block;margin-top:2px;font-size:10px;font-weight:700;color:${col};background:${bg};border-radius:5px;padding:1px 6px">${txt}</span>`;
+}
 function renderBasketCardBlock(r){
   return`<div style="margin-bottom:7px;background:#F1F8E9;border-radius:7px;padding:7px;border:1px solid #C5E1A5">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:4px">
@@ -2111,15 +2119,15 @@ function renderCWCRows(){
       ${row.sh==='custom'?`<div style="margin-bottom:6px"><input class="fi" type="tel" tabindex="-1" placeholder="Empty CTN weight KG" value="${row.cwt||''}" style="width:100%;font-size:11px" oninput="setCWCVal(${row.id},'cwt',this.value)" onblur="renderCWCRows()"></div>`:''}
       <div style="display:flex;gap:6px">
         <div style="flex:1"><div style="font-size:9px;color:#90A4AE;margin-bottom:2px">No. of CTN</div>
-          <input class="fi" type="text" inputmode="decimal" id="cwc-ctn-${row.id}" tabindex="${t1}" placeholder="0" value="${row.ctns}" enterkeyhint="next"
+          <input class="fi" type="text" inputmode="decimal" id="cwc-ctn-${row.id}" autocomplete="off" tabindex="${t1}" placeholder="0" value="${row.ctns}" enterkeyhint="next"
             style="width:100%;font-size:13px;font-weight:700;text-align:center"
             oninput="setCWCVal(${row.id},'ctns',this.value)"
-            onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('cwc-gross-${row.id}')?.focus();}"></div>
+            onkeydown="if(event.key==='Enter'){event.preventDefault();event.stopPropagation();document.getElementById('cwc-gross-${row.id}')?.focus();}"></div>
         <div style="flex:1"><div style="font-size:9px;color:#90A4AE;margin-bottom:2px">Gross Weight (KG)</div>
-          <input class="fi" type="text" inputmode="decimal" id="cwc-gross-${row.id}" tabindex="${t2}" placeholder="0.00" value="${row.gross}" enterkeyhint="next"
+          <input class="fi" type="text" inputmode="decimal" id="cwc-gross-${row.id}" autocomplete="off" tabindex="${t2}" placeholder="0.00" value="${row.gross}" enterkeyhint="next"
             style="width:100%;font-size:13px;font-weight:700;text-align:center"
             oninput="setCWCVal(${row.id},'gross',this.value);updCWCTotal()"
-            onkeydown="if(event.key==='Enter'){event.preventDefault();addCWCRowFocus();}"></div>
+            onkeydown="if(event.key==='Enter'){event.preventDefault();event.stopPropagation();addCWCRowFocus();}"></div>
       </div>
       ${r.net>0?`<div style="margin-top:6px;display:flex;justify-content:space-between;background:#F5F5F5;padding:5px 9px;border-radius:7px">
         <span style="font-size:10px;color:#546E7A">Empty: ${r.empty.toFixed(3)} KG</span>
@@ -2226,15 +2234,15 @@ function addCWCRowFocus(){
   <div style="margin-bottom:6px"><select tabindex="-1" class="fi" style="width:100%;font-size:11px" onchange="updCWCRow(${id},'sh',this.value)">${shOpts}</select></div>
   <div style="display:flex;gap:6px">
     <div style="flex:1"><div style="font-size:9px;color:#90A4AE;margin-bottom:2px">No. of CTN</div>
-      <input class="fi" type="text" inputmode="decimal" id="cwc-ctn-${id}" tabindex="${t1}" placeholder="0" enterkeyhint="next"
+      <input class="fi" type="text" inputmode="decimal" id="cwc-ctn-${id}" autocomplete="off" tabindex="${t1}" placeholder="0" enterkeyhint="next"
         style="width:100%;font-size:13px;font-weight:700;text-align:center"
         oninput="setCWCVal(${id},'ctns',this.value)"
-        onkeydown="if(event.key===\'Enter\'){event.preventDefault();document.getElementById(\'cwc-gross-${id}\')?.focus();}"></div>
+        onkeydown="if(event.key===\'Enter\'){event.preventDefault();event.stopPropagation();document.getElementById(\'cwc-gross-${id}\')?.focus();}"></div>
     <div style="flex:1"><div style="font-size:9px;color:#90A4AE;margin-bottom:2px">Gross Weight (KG)</div>
-      <input class="fi" type="text" inputmode="decimal" id="cwc-gross-${id}" tabindex="${t2}" placeholder="0.00" enterkeyhint="next"
+      <input class="fi" type="text" inputmode="decimal" id="cwc-gross-${id}" autocomplete="off" tabindex="${t2}" placeholder="0.00" enterkeyhint="next"
         style="width:100%;font-size:13px;font-weight:700;text-align:center"
         oninput="setCWCVal(${id},'gross',this.value);updCWCTotal()"
-        onkeydown="if(event.key===\'Enter\'){event.preventDefault();addCWCRowFocus();}"></div>
+        onkeydown="if(event.key===\'Enter\'){event.preventDefault();event.stopPropagation();addCWCRowFocus();}"></div>
   </div>`;
   document.getElementById('cwc-rows').appendChild(div);
   document.getElementById('cwc-ctn-'+id)?.focus();

@@ -1174,23 +1174,23 @@ function renderBarir(){
   const declH=b.decl.map(d=>`<div style="display:flex;align-items:center;gap:4px;margin-bottom:3px">
       <select class="fi" style="flex:1;font-size:12px;padding:4px 2px" onchange="brrSetD(${d.id},'key',this.value);render()">${_brrOpts(d.key)}</select>
       <input class="fi" type="tel" inputmode="decimal" placeholder="KG" value="${d.kg}" style="width:90px;text-align:center;font-size:13px;font-weight:700;padding:4px"
-        oninput="brrSetD(${d.id},'kg',this.value)" onblur="brrUpd()" enterkeyhint="next"
+        oninput="brrSetD(${d.id},'kg',this.value);brrUpd()" onblur="brrUpd()" enterkeyhint="next"
         onkeydown="if(event.key==='Enter'){event.preventDefault();event.stopPropagation();brrUpd();brrAddDecl();}">
       ${b.decl.length>1?`<button tabindex="-1" onclick="brrDelDecl(${d.id})" style="border:none;background:none;color:#EF9A9A;font-size:15px;cursor:pointer;padding:0 2px">×</button>`:''}
     </div>`).join('');
   const rowsH=c.rows.map((r,i)=>`<div style="display:flex;align-items:center;gap:4px;padding:3px 4px;border-radius:7px;margin-bottom:3px;background:${r.gN>0?'#E8F5E9':'#FAFAFA'}">
       <select class="fi" style="width:84px;font-size:12px;padding:4px 2px" onchange="brrSet(${r.id},'key',this.value);render()">${_brrOpts(r.key)}</select>
       <input class="fi" type="tel" inputmode="decimal" placeholder="🧺" value="${r.n}" style="width:46px;text-align:center;font-size:13px;font-weight:700;padding:4px"
-        oninput="brrSet(${r.id},'n',this.value)" onblur="brrUpd()" enterkeyhint="next"
+        oninput="brrSet(${r.id},'n',this.value);brrUpd()" onblur="brrUpd()" enterkeyhint="next"
         onkeydown="if(event.key==='Enter'){event.preventDefault();event.stopPropagation();this.nextElementSibling.focus();}">
       <input class="fi" type="tel" inputmode="decimal" placeholder="Gross" value="${r.gross}" style="flex:1;min-width:60px;text-align:center;font-size:13px;font-weight:700;padding:4px"
-        oninput="brrSet(${r.id},'gross',this.value)" onblur="brrUpd()" enterkeyhint="next"
+        oninput="brrSet(${r.id},'gross',this.value);brrUpd()" onblur="brrUpd()" enterkeyhint="next"
         onkeydown="if(event.key==='Enter'){event.preventDefault();event.stopPropagation();brrUpd();brrAddRow();}">
       <span id="brr-net-${r.id}" style="font-size:11px;font-weight:700;color:#2E7D32;min-width:48px;text-align:right">${r.gN>0?r.net.toFixed(2):''}</span>
       ${b.rows.length>1?`<button tabindex="-1" onclick="brrDelRow(${r.id})" style="border:none;background:none;color:#EF9A9A;font-size:15px;cursor:pointer;padding:0 2px">×</button>`:''}
     </div>`).join('');
   const inp=(lbl,f,w,ph)=>`<div style="width:${w}"><div style="font-size:9px;color:#90A4AE;margin-bottom:1px">${lbl}</div>
-    <input class="fi" type="tel" inputmode="decimal" placeholder="${ph||''}" value="${b[f]}" style="width:100%;font-size:12px;padding:4px" oninput="BRR.${f}=normalizeNum(this.value)" onblur="brrUpd()"></div>`;
+    <input class="fi" type="tel" inputmode="decimal" placeholder="${ph||''}" value="${b[f]}" style="width:100%;font-size:12px;padding:4px" oninput="BRR.${f}=normalizeNum(this.value);brrUpd()" onblur="brrUpd()"></div>`;
   return`<div class="card" style="border:1.5px solid #A5D6A7;padding:8px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">
       <h2 style="margin:0;font-size:14px;color:#2E7D32">📋 Fresh Chicken Receipt</h2>

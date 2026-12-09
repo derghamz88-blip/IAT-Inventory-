@@ -3207,14 +3207,15 @@ function toggleCard(id){S.expanded.has(id)?S.expanded.delete(id):S.expanded.add(
 function saveRec(){
   const r=S.record;if(!r.date){alert('Please select a date!');return;}
   if(S.tab!=='frozen')r.items=compactItems(r.items);
-  if(r.frozen){const fz={},fw={};Object.entries(r.frozen).forEach(([k,v])=>{if(parseFloat(v)>0){fz[k]=v;const p=FROZEN_PRODUCTS.find(x=>String(x.id)===String(k));if(p)fw[k]=_invFrzW(r,p);}});
-    if(Object.keys(fz).length){r.frozen=fz;r.frozenW=fw;}else{delete r.frozen;delete r.frozenW;}}
   else{
     // Frozen: compact by removing zero/empty values
     const c={};
     Object.entries(r.items||{}).forEach(([k,v])=>{if(parseFloat(v)>0)c[k]=v;});
     r.items=c;
   }
+  // Frozen goods counted inside an inventory record (r.frozen / r.frozenW)
+  if(S.tab!=='frozen'&&r.frozen){const fz={},fw={};Object.entries(r.frozen).forEach(([k,v])=>{if(parseFloat(v)>0){fz[k]=v;const p=FROZEN_PRODUCTS.find(x=>String(x.id)===String(k));if(p)fw[k]=_invFrzW(r,p);}});
+    if(Object.keys(fz).length){r.frozen=fz;r.frozenW=fw;}else{delete r.frozen;delete r.frozenW;}}
   // If receivables with CWC data, recalculate expected from current items
   if(S.tab==='receivables'&&r.cwc&&r.cwc.rows){
     // Recalculate chicken KG from items

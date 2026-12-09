@@ -5443,7 +5443,11 @@ function buildRecordWB(id){
     ['','','','',''],
     ['#','Product','Qty','Unit','Combined KG'],
   ];
-  PRODUCTS.forEach(p=>{
+  if(t==='inventory'){
+    // Inventory goes to Odoo, which takes these products in KG only: one row per main product with
+    // its KG + its 500g trays/pieces (pcs × 0.5 kg), e.g. Drum 10 kg + Drum 500 × 60 → Drum 40 kg.
+    PARENT_PRODUCTS.forEach(p=>{const ck=getTotalKg(items,p);if(ck>0)rows.push([PRODUCTS.indexOf(p)+1,p,+ck.toFixed(3),'kg',+ck.toFixed(3)]);});
+  } else PRODUCTS.forEach(p=>{
     const is500=!!C_MAP[p];const val=getVal(items,p);
     if(val>0){
       const ck=getTotalKg(items,p);
@@ -5452,7 +5456,8 @@ function buildRecordWB(id){
   });
   // Frozen goods counted with this inventory: counted in CTN/PCS/KG in the app, written in KG for Odoo
   _invFrzRows(r).forEach(x=>rows.push(['F'+x.p.id,x.p.name,+x.kg.toFixed(3),'kg',+x.kg.toFixed(3)]));
-  rows.push(['','TOTAL KG',+totalKg({items}).toFixed(2),'',+PARENT_PRODUCTS.reduce((s,p)=>s+getTotalKg(items,p),0).toFixed(2)]);
+  const combTot=PARENT_PRODUCTS.reduce((s,p)=>s+getTotalKg(items,p),0);
+  rows.push(['','TOTAL KG',+(t==='inventory'?combTot:totalKg({items})).toFixed(2),'',+combTot.toFixed(2)]);
   const wb=XLSX.utils.book_new();
   const ws=XLSX.utils.aoa_to_sheet(rows);
   ws['!cols']=[{wch:5},{wch:32},{wch:10},{wch:8},{wch:15}];

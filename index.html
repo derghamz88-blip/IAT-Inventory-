@@ -757,6 +757,7 @@ function renderCard(r,inf){
       </div>`:''}
       ${renderPT(expandItems(r.items),true,'')}
       ${r.frozen?renderInvFrozenCard(r):''}
+      ${S.tab==='inventory'?_invReturnsBox(r):''}
       <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:7px;padding-top:7px;border-top:1px dashed #ECEFF1">
         <span style="font-size:10px;color:#78909C;align-self:center">Export:</span>
         <button class="btn" style="background:#1B5E20;color:#fff;padding:4px 10px;font-size:11px;min-height:30px" onclick="exportRecordXLSX('${r.id}')">📊 Excel</button>
@@ -5392,7 +5393,7 @@ async function sendInvToOdoo(id){
     const b64=XLSX.write(b.wb,{bookType:'xlsx',type:'base64'});
     const r=b.record;
     await window.$setDoc(window.$doc(window.$db,'published','odoo_count'),{
-      id:r.id,date:r.date,notes:r.notes||'',file:b.fileName,xlsx:b64,products:b.products,totalKg:+b.totalKg.toFixed(2),
+      id:r.id,date:r.date,notes:(r.notes||'')+(r.withReturns&&_invSameDayReturns(r).length?' + returns':''),file:b.fileName,xlsx:b64,products:b.products,totalKg:+b.totalKg.toFixed(2),
       sentAt:Date.now(),sentBy:window.$user.email||''});
     showToast('⬆️ Sent — in Odoo → Inventory tap "Use this count"');
   }catch(e){
@@ -5405,15 +5406,39 @@ async function sendInvToOdoo(id){
 function exportRecordXLSX(id){
   const b=buildRecordWB(id);if(b)XLSX.writeFile(b.wb,b.fileName);
 }
+// ─── Same-day returns added to an inventory count ─────────
+// Returns (🔄 tab) with the same date as an inventory count can be added to it (r.withReturns),
+// so the Excel / ⬆️ Odoo count = counted stock + returns that came back after the count.
+function _invSameDayReturns(r){return (D.returns||[]).filter(x=>x.date===r.date);}
+function _invItemsWithReturns(r){
+  const it=expandItems(r.items);if(!r.withReturns)return it;
+  _invSameDayReturns(r).forEach(x=>{const e=expandItems(x.items);
+    Object.entries(e).forEach(([p,v])=>{if(!it[p])return;
+      ['kg','pcs'].forEach(k=>{const a=parseFloat(it[p][k])||0,b=parseFloat(v?.[k])||0;if(b)it[p]={...it[p],[k]:String(+(a+b).toFixed(3))};});});});
+  return it;
+}
+function _invReturnsBox(r){
+  const rets=_invSameDayReturns(r);if(!rets.length)return'';
+  const kg=rets.reduce((s,x)=>s+PARENT_PRODUCTS.reduce((a,p)=>a+getTotalKg(expandItems(x.items),p),0),0);
+  const on=!!r.withReturns;
+  return`<div style="margin-top:7px;background:${on?'#FFEBEE':'#FAFAFA'};border:1px solid ${on?'#EF9A9A':'#ECEFF1'};border-radius:7px;padding:6px 8px">
+    <label style="display:flex;align-items:center;gap:7px;font-size:11px;cursor:pointer">
+      <input type="checkbox" ${on?'checked':''} onchange="invToggleReturns('${r.id}',this.checked)" style="width:18px;height:18px">
+      <span><b style="color:#C62828">🔄 Add returns of ${r.date}</b> · ${rets.length} record(s) · ${kg.toFixed(2)} KG
+      <div style="font-size:10px;color:#78909C">${on?'Included in 📊 Excel and ⬆️ Odoo':'Tick if these came back after the count'}</div></span></label>
+  </div>`;
+}
+function invToggleReturns(id,on){const r=D.inventories.find(x=>x.id===id);if(!r)return;if(on)r.withReturns=true;else delete r.withReturns;save();render();}
 function buildRecordWB(id){
   const f=findRecord(id);if(!f)return null;
   const{record:r,type:t}=f;
   const inf=TYPE_INFO[t]||{emoji:'📄',label:'Record'};
-  const items=expandItems(r.items);
+  const withRet=t==='inventory'&&r.withReturns&&_invSameDayReturns(r).length>0;
+  const items=withRet?_invItemsWithReturns(r):expandItems(r.items);
   const rows=[
     ['Chicken Inventory System','','','',''],
     ['','','','',''],
-    ['Type:',inf.label,'Date:',r.date,'Notes:',r.notes||''],
+    ['Type:',inf.label,'Date:',r.date,'Notes:',(r.notes||'')+(withRet?' + returns':'')],
     ['','','','',''],
     ['#','Product','Qty','Unit','Combined KG'],
   ];
@@ -5426,7 +5451,7 @@ function buildRecordWB(id){
   });
   // Frozen goods counted with this inventory: counted in CTN/PCS/KG in the app, written in KG for Odoo
   _invFrzRows(r).forEach(x=>rows.push(['F'+x.p.id,x.p.name,+x.kg.toFixed(3),'kg',+x.kg.toFixed(3)]));
-  rows.push(['','TOTAL KG',+totalKg(r).toFixed(2),'',+PARENT_PRODUCTS.reduce((s,p)=>s+getTotalKg(items,p),0).toFixed(2)]);
+  rows.push(['','TOTAL KG',+totalKg({items}).toFixed(2),'',+PARENT_PRODUCTS.reduce((s,p)=>s+getTotalKg(items,p),0).toFixed(2)]);
   const wb=XLSX.utils.book_new();
   const ws=XLSX.utils.aoa_to_sheet(rows);
   ws['!cols']=[{wch:5},{wch:32},{wch:10},{wch:8},{wch:15}];

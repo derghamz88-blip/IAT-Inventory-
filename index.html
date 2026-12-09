@@ -760,6 +760,7 @@ function renderCard(r,inf){
       <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:7px;padding-top:7px;border-top:1px dashed #ECEFF1">
         <span style="font-size:10px;color:#78909C;align-self:center">Export:</span>
         <button class="btn" style="background:#1B5E20;color:#fff;padding:4px 10px;font-size:11px;min-height:30px" onclick="exportRecordXLSX('${r.id}')">📊 Excel</button>
+        ${S.tab==='inventory'?`<button class="btn" style="background:#714B67;color:#fff;padding:4px 10px;font-size:11px;min-height:30px" onclick="sendInvToOdoo('${r.id}')" title="Download the Excel and open the Odoo app on Inventory">⬆️ Odoo</button>`:''}
         <button class="btn" style="background:#1565C0;color:#fff;padding:4px 10px;font-size:11px;min-height:30px" onclick="exportImage('${r.id}')">🖼️ Image</button>
         <button class="btn" style="background:#C62828;color:#fff;padding:4px 10px;font-size:11px;min-height:30px" onclick="exportPDF('${r.id}')">📄 PDF</button>
         <button class="btn" style="background:#25D366;color:#fff;padding:4px 10px;font-size:11px;min-height:30px" onclick="shareWhatsApp('${r.id}')">💬 WhatsApp</button>
@@ -5347,6 +5348,14 @@ async function shareWhatsApp(id){
   }catch(e){alert('Error: '+e.message);btn.textContent='💬';btn.disabled=false;}
 }
 
+// Odoo app (IAT WhatsApp → Odoo), opened straight on its Inventory tab to upload the count Excel
+const ODOO_APP_INV_URL='https://derghamz88-blip.github.io/Odoo-/#inventory';
+function sendInvToOdoo(id){
+  const w=window.open(ODOO_APP_INV_URL,'_blank'); // open first, while the tap still counts (popup blockers)
+  try{exportRecordXLSX(id);}catch(e){console.warn(e);}
+  if(!w)setTimeout(()=>{location.href=ODOO_APP_INV_URL;},1200);
+  showToast('📊 Excel downloaded — choose it in Odoo → Inventory');
+}
 function exportRecordXLSX(id){
   const f=findRecord(id);if(!f)return;
   const{record:r,type:t}=f;
@@ -5385,6 +5394,7 @@ function showHdrMenu(){
   m.innerHTML='<div style="padding:6px 0">'
     +'<div style="padding:6px 14px;font-size:10px;color:#90A4AE;font-weight:600">ONEDRIVE</div>'
     +'<button onclick="showNetCalc();this.closest(\'#hdr-menu\').remove()" style="width:100%;padding:9px 14px;border:none;background:none;text-align:left;font-size:13px;cursor:pointer;display:flex;align-items:center;gap:8px"><span>⚖️</span> Net Weight Calculator</button>'
+    +'<button onclick="window.open(ODOO_APP_INV_URL,\'_blank\');this.closest(\'#hdr-menu\').remove()" style="width:100%;padding:9px 14px;border:none;background:none;text-align:left;font-size:13px;cursor:pointer;display:flex;align-items:center;gap:8px"><span>⬆️</span> Odoo app — Inventory</button>'
     +'<button onclick="odLoadClick();this.closest(\'#hdr-menu\').remove()" style="width:100%;padding:9px 14px;border:none;background:none;text-align:left;font-size:13px;cursor:pointer;display:flex;align-items:center;gap:8px"><span>📥</span> Load from OneDrive</button>'
     +'<div style="height:1px;background:#ECEFF1;margin:4px 0"></div>'
     +'<div style="padding:4px 14px;font-size:10px;color:#90A4AE;font-weight:600">LOCAL BACKUP</div>'

@@ -760,7 +760,7 @@ function renderCard(r,inf){
       <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:7px;padding-top:7px;border-top:1px dashed #ECEFF1">
         <span style="font-size:10px;color:#78909C;align-self:center">Export:</span>
         <button class="btn" style="background:#1B5E20;color:#fff;padding:4px 10px;font-size:11px;min-height:30px" onclick="exportRecordXLSX('${r.id}')">📊 Excel</button>
-        ${S.tab==='inventory'?`<button class="btn" style="background:#714B67;color:#fff;padding:4px 10px;font-size:11px;min-height:30px" onclick="sendInvToOdoo('${r.id}')" title="Download the Excel and open the Odoo app on Inventory">⬆️ Odoo</button>`:''}
+        ${S.tab==='inventory'?`<button class="btn" style="background:#714B67;color:#fff;padding:4px 10px;font-size:11px;min-height:30px" onclick="sendInvToOdoo('${r.id}')" title="Send the count to the Odoo app and open it on Inventory">⬆️ Odoo</button>`:''}
         <button class="btn" style="background:#1565C0;color:#fff;padding:4px 10px;font-size:11px;min-height:30px" onclick="exportImage('${r.id}')">🖼️ Image</button>
         <button class="btn" style="background:#C62828;color:#fff;padding:4px 10px;font-size:11px;min-height:30px" onclick="exportPDF('${r.id}')">📄 PDF</button>
         <button class="btn" style="background:#25D366;color:#fff;padding:4px 10px;font-size:11px;min-height:30px" onclick="shareWhatsApp('${r.id}')">💬 WhatsApp</button>
@@ -5378,16 +5378,35 @@ async function shareWhatsApp(id){
   }catch(e){alert('Error: '+e.message);btn.textContent='💬';btn.disabled=false;}
 }
 
-// Odoo app (IAT WhatsApp → Odoo), opened straight on its Inventory tab to upload the count Excel
+// Odoo app (IAT WhatsApp → Odoo), opened straight on its Inventory tab.
+// ⬆️ Odoo puts the count Excel in Firestore (this app's project) at published/odoo_count;
+// the Odoo app reads it there ("📥 From the inventory app"), so no file to choose.
+// If that write fails, the Excel is downloaded instead, as before.
 const ODOO_APP_INV_URL='https://derghamz88-blip.github.io/Odoo-/#inventory';
-function sendInvToOdoo(id){
+async function sendInvToOdoo(id){
   const w=window.open(ODOO_APP_INV_URL,'_blank'); // open first, while the tap still counts (popup blockers)
-  try{exportRecordXLSX(id);}catch(e){console.warn(e);}
-  if(!w)setTimeout(()=>{location.href=ODOO_APP_INV_URL;},1200);
-  showToast('📊 Excel downloaded — choose it in Odoo → Inventory');
+  const go=()=>{if(!w)setTimeout(()=>{location.href=ODOO_APP_INV_URL;},1200);};
+  const b=buildRecordWB(id);if(!b){go();return;}
+  try{
+    if(!window.$user||!window.$db)throw new Error('not signed in');
+    const b64=XLSX.write(b.wb,{bookType:'xlsx',type:'base64'});
+    const r=b.record;
+    await window.$setDoc(window.$doc(window.$db,'published','odoo_count'),{
+      id:r.id,date:r.date,notes:r.notes||'',file:b.fileName,xlsx:b64,products:b.products,totalKg:+b.totalKg.toFixed(2),
+      sentAt:Date.now(),sentBy:window.$user.email||''});
+    showToast('⬆️ Sent — in Odoo → Inventory tap "Use this count"');
+  }catch(e){
+    console.warn('odoo_count:',e);
+    try{XLSX.writeFile(b.wb,b.fileName);}catch(_){}
+    showToast('📊 Could not send ('+(e.message||e)+') — Excel downloaded, choose it in Odoo → Inventory');
+  }
+  go();
 }
 function exportRecordXLSX(id){
-  const f=findRecord(id);if(!f)return;
+  const b=buildRecordWB(id);if(b)XLSX.writeFile(b.wb,b.fileName);
+}
+function buildRecordWB(id){
+  const f=findRecord(id);if(!f)return null;
   const{record:r,type:t}=f;
   const inf=TYPE_INFO[t]||{emoji:'📄',label:'Record'};
   const items=expandItems(r.items);
@@ -5412,7 +5431,9 @@ function exportRecordXLSX(id){
   const ws=XLSX.utils.aoa_to_sheet(rows);
   ws['!cols']=[{wch:5},{wch:32},{wch:10},{wch:8},{wch:15}];
   XLSX.utils.book_append_sheet(wb,ws,inf.label);
-  XLSX.writeFile(wb,`${inf.label}-${r.date}${r.notes?'-'+r.notes:''}.xlsx`.replace(/\s+/g,'-'));
+  const products=rows.length-6;
+  const totalKgAll=PARENT_PRODUCTS.reduce((s,p)=>s+getTotalKg(items,p),0)+_invFrzKg(r);
+  return{wb,record:r,products,totalKg:totalKgAll,fileName:`${inf.label}-${r.date}${r.notes?'-'+r.notes:''}.xlsx`.replace(/\s+/g,'-')};
 }
 
 function showHdrMenu(){

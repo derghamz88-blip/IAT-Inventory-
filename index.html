@@ -710,7 +710,7 @@ function renderCard(r,inf){
         <div style="font-size:13px;font-weight:700;color:${inf.color}">${r.date}</div>
         ${notesTxt?`<div style="font-size:10px;color:#607D8B;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px">${notesTxt}</div>`:''}
         ${r.basket?_brrBadge(r):''}
-        ${r.frozen&&_invFrzRows(r.frozen).length?`<span style="display:inline-block;margin-top:2px;font-size:10px;font-weight:700;color:#0277BD;background:#E1F5FE;border-radius:5px;padding:1px 6px">❄️ ${_invFrzKg(r.frozen).toFixed(2)} KG</span>`:''}
+        ${(r.frozen||r.frozenKg)&&_invFrzRows(r).length?`<span style="display:inline-block;margin-top:2px;font-size:10px;font-weight:700;color:#0277BD;background:#E1F5FE;border-radius:5px;padding:1px 6px">❄️ ${_invFrzKg(r).toFixed(2)} KG</span>`:''}
       </div>
       <div style="display:flex;gap:4px;align-items:center">
         <div style="text-align:center;background:#fff;border-radius:7px;padding:3px 8px;min-width:54px">
@@ -756,7 +756,7 @@ function renderCard(r,inf){
         </div>
       </div>`:''}
       ${renderPT(expandItems(r.items),true,'')}
-      ${r.frozen?renderInvFrozenCard(r):''}
+      ${r.frozen||r.frozenKg?renderInvFrozenCard(r):''}
       <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:7px;padding-top:7px;border-top:1px dashed #ECEFF1">
         <span style="font-size:10px;color:#78909C;align-self:center">Export:</span>
         <button class="btn" style="background:#1B5E20;color:#fff;padding:4px 10px;font-size:11px;min-height:30px" onclick="exportRecordXLSX('${r.id}')">📊 Excel</button>
@@ -3194,7 +3194,7 @@ function toggleCard(id){S.expanded.has(id)?S.expanded.delete(id):S.expanded.add(
 function saveRec(){
   const r=S.record;if(!r.date){alert('Please select a date!');return;}
   if(S.tab!=='frozen')r.items=compactItems(r.items);
-  if(r.frozen){const fz={};Object.entries(r.frozen).forEach(([k,v])=>{if(parseFloat(v)>0)fz[k]=v;});if(Object.keys(fz).length)r.frozen=fz;else delete r.frozen;}
+  if(r.frozen||r.frozenKg){const fz={};Object.entries(_invFrzMap(r)).forEach(([k,v])=>{if(parseFloat(v)>0)fz[k]=v;});delete r.frozen;if(Object.keys(fz).length)r.frozenKg=fz;else delete r.frozenKg;}
   else{
     // Frozen: compact by removing zero/empty values
     const c={};
@@ -3672,58 +3672,63 @@ function useOrderInFormula(){
 }
 
 // ─── Frozen goods inside the Inventory count (stocktake) ─────────
-// Stored on the inventory record as r.frozen = {frozenProductId: qty in that product's unit}.
+// Counted in KG (like the rest of the stocktake): r.frozenKg = {frozenProductId: kg}.
+// Older records may hold r.frozen = {id: qty in the product's unit}; read as qty × KG/unit.
 // Names are the Odoo names from Settings → Frozen Products, so the Excel export can go to Odoo.
-function _invFrzKg(fr){return FROZEN_PRODUCTS.reduce((s,p)=>s+(parseFloat(fr?.[p.id])||0)*p.kgFactor,0);}
-function _invFrzRows(fr){return FROZEN_PRODUCTS.filter(p=>parseFloat(fr?.[p.id])>0).map(p=>{const q=parseFloat(fr[p.id])||0;return{p,q,kg:q*p.kgFactor};});}
+function _invFrzMap(r){
+  if(r.frozenKg)return r.frozenKg;
+  const m={};Object.entries(r.frozen||{}).forEach(([k,v])=>{const p=FROZEN_PRODUCTS.find(x=>String(x.id)===String(k));const q=parseFloat(v)||0;if(p&&q>0)m[k]=String(+(q*p.kgFactor).toFixed(3));});
+  return m;
+}
+function _invFrzRows(r){const m=_invFrzMap(r);return FROZEN_PRODUCTS.filter(p=>parseFloat(m[p.id])>0).map(p=>({p,kg:parseFloat(m[p.id])||0}));}
+function _invFrzKg(r){return _invFrzRows(r).reduce((s,x)=>s+x.kg,0);}
+function _invFrzUnits(p,kg){return p.unit&&p.unit.toUpperCase()!=='KG'&&p.kgFactor>0?' ≈ '+(+(kg/p.kgFactor).toFixed(2))+' '+p.unit:'';}
 function renderInvFrozen(r){
-  const inf=ti('frozen');const fr=r.frozen||{};
+  const inf=ti('frozen');
+  if(!r.frozenKg){r.frozenKg=_invFrzMap(r);delete r.frozen;}
+  const m=r.frozenKg;
   const last=[...(D.frozen||[])].sort((a,b)=>b.date.localeCompare(a.date))[0];
   return`<div class="card" style="border:1.5px solid ${inf.border}">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">
-      <h3 style="margin:0;font-size:13px;color:${inf.color}">❄️ Frozen (Odoo names)</h3>
+      <h3 style="margin:0;font-size:13px;color:${inf.color}">❄️ Frozen (Odoo names) · KG</h3>
       <div style="display:flex;gap:6px;align-items:center">
-        <span style="font-size:11px;color:${inf.color}"><b id="inv-frz-kg">${_invFrzKg(fr).toFixed(2)}</b> KG</span>
+        <span style="font-size:11px;color:${inf.color}"><b id="inv-frz-kg">${_invFrzKg(r).toFixed(2)}</b> KG</span>
         ${last?`<button class="btn" style="background:#E1F5FE;color:${inf.color};font-size:11px;padding:3px 9px" onclick="invFrzCopyLast()">📋 From Frozen ${last.date}</button>`:''}
       </div></div>
     <table style="width:100%;border-collapse:collapse;font-size:11px">
       <thead><tr style="background:#263238;color:#fff">
         <th style="padding:4px 6px;text-align:left">Product</th>
-        <th style="padding:4px 4px;text-align:center;width:70px">Qty</th>
-        <th style="padding:4px 4px;text-align:center;width:40px">Unit</th>
-        <th style="padding:4px 4px;text-align:center;width:55px">KG</th>
+        <th style="padding:4px 4px;text-align:center;width:80px">KG</th>
       </tr></thead><tbody>
-    ${FROZEN_PRODUCTS.map((p,i)=>{const q=parseFloat(fr[p.id])||0;const has=q>0;
+    ${FROZEN_PRODUCTS.map((p,i)=>{const kg=parseFloat(m[p.id])||0;const has=kg>0;
       return`<tr style="background:${i%2===0?'#fff':'#FAFAFA'};border-bottom:1px solid #EFEFEF">
-        <td style="padding:3px 6px;font-size:10px;color:#455A64">${p.name}</td>
-        <td style="padding:2px 3px"><input type="text" inputmode="decimal" value="${has?fr[p.id]:''}" placeholder="0"
-          style="width:100%;text-align:center;border:1.5px solid #E0E0E0;border-radius:5px;font-size:11px;padding:3px;font-family:inherit"
+        <td style="padding:3px 6px;font-size:10px;color:#455A64">${p.name}<span id="inv-frz-u-${p.id}" style="color:#90A4AE">${has?_invFrzUnits(p,kg):''}</span></td>
+        <td style="padding:2px 3px"><input type="text" inputmode="decimal" value="${has?m[p.id]:''}" placeholder="0"
+          style="width:100%;text-align:center;border:1.5px solid #E0E0E0;border-radius:5px;font-size:12px;font-weight:700;padding:3px;font-family:inherit"
           oninput="invFrzSet(${p.id},this.value)" onblur="saveDraft()" enterkeyhint="next"></td>
-        <td style="padding:3px 4px;text-align:center;color:#0277BD;font-weight:600">${p.unit}</td>
-        <td id="inv-frz-kg-${p.id}" style="padding:3px 4px;text-align:center;font-weight:700;color:${inf.color}">${has?(q*p.kgFactor).toFixed(2):'—'}</td>
       </tr>`;}).join('')}
     </tbody></table>
-    <div style="font-size:10px;color:#90A4AE;margin-top:4px">Qty in each product's unit. Names and units: ⚙️ Settings → Frozen Products.</div>
+    <div style="font-size:10px;color:#90A4AE;margin-top:4px">Enter KG. Names: ⚙️ Settings → Frozen Products.</div>
   </div>`;
 }
 function invFrzSet(id,v){
-  const r=S.record;if(!r)return;if(!r.frozen)r.frozen={};r.frozen[id]=normalizeNum(v);
-  const p=FROZEN_PRODUCTS.find(x=>x.id===id);const q=parseFloat(r.frozen[id])||0;
-  const c=document.getElementById('inv-frz-kg-'+id);if(c)c.textContent=q>0&&p?(q*p.kgFactor).toFixed(2):'—';
-  const t=document.getElementById('inv-frz-kg');if(t)t.textContent=_invFrzKg(r.frozen).toFixed(2);
+  const r=S.record;if(!r)return;if(!r.frozenKg)r.frozenKg={};r.frozenKg[id]=normalizeNum(v);
+  const p=FROZEN_PRODUCTS.find(x=>x.id===id);const kg=parseFloat(r.frozenKg[id])||0;
+  const u=document.getElementById('inv-frz-u-'+id);if(u)u.textContent=kg>0&&p?_invFrzUnits(p,kg):'';
+  const t=document.getElementById('inv-frz-kg');if(t)t.textContent=_invFrzKg(r).toFixed(2);
 }
 function invFrzCopyLast(){
   const last=[...(D.frozen||[])].sort((a,b)=>b.date.localeCompare(a.date))[0];if(!last||!S.record)return;
-  const has=Object.values(S.record.frozen||{}).some(v=>parseFloat(v)>0);
-  if(has&&!confirm('Replace the frozen quantities with the Frozen record of '+last.date+'?'))return;
-  S.record.frozen={...(last.items||{})};saveDraft();render();showToast('❄️ Copied from Frozen '+last.date);
+  const has=Object.values(S.record.frozenKg||{}).some(v=>parseFloat(v)>0);
+  if(has&&!confirm('Replace the frozen KG with the Frozen record of '+last.date+'?'))return;
+  S.record.frozenKg=_invFrzMap({frozen:last.items||{}});saveDraft();render();showToast('❄️ Copied from Frozen '+last.date+' (in KG)');
 }
 function renderInvFrozenCard(r){
-  const rows=_invFrzRows(r.frozen);if(!rows.length)return'';
+  const rows=_invFrzRows(r);if(!rows.length)return'';
   const inf=ti('frozen');
   return`<div style="margin-top:7px;background:${inf.light};border:1px solid ${inf.border};border-radius:7px;padding:6px 8px">
-    <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:${inf.color};margin-bottom:3px"><span>❄️ Frozen</span><span>${_invFrzKg(r.frozen).toFixed(2)} KG</span></div>
-    ${rows.map(x=>`<div style="display:flex;justify-content:space-between;font-size:10px;padding:1px 0;border-top:1px solid #fff"><span>${x.p.name}</span><span><b>${x.q}</b> ${x.p.unit} · ${x.kg.toFixed(2)} kg</span></div>`).join('')}
+    <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:${inf.color};margin-bottom:3px"><span>❄️ Frozen</span><span>${_invFrzKg(r).toFixed(2)} KG</span></div>
+    ${rows.map(x=>`<div style="display:flex;justify-content:space-between;font-size:10px;padding:1px 0;border-top:1px solid #fff"><span>${x.p.name}</span><span><b>${x.kg.toFixed(2)}</b> kg</span></div>`).join('')}
   </div>`;
 }
 function renderFrozenTab(){
@@ -5366,8 +5371,8 @@ function exportRecordXLSX(id){
       rows.push([PRODUCTS.indexOf(p)+1,p,val,is500?'pcs':'kg',!is500?+ck.toFixed(3):'']);
     }
   });
-  // Frozen goods counted with this inventory (Odoo names, qty in the product's own unit)
-  _invFrzRows(r.frozen).forEach(x=>rows.push(['F'+x.p.id,x.p.name,x.q,x.p.unit,+x.kg.toFixed(3)]));
+  // Frozen goods counted with this inventory (Odoo names, in KG)
+  _invFrzRows(r).forEach(x=>rows.push(['F'+x.p.id,x.p.name,+x.kg.toFixed(3),'kg',+x.kg.toFixed(3)]));
   rows.push(['','TOTAL KG',+totalKg(r).toFixed(2),'',+PARENT_PRODUCTS.reduce((s,p)=>s+getTotalKg(items,p),0).toFixed(2)]);
   const wb=XLSX.utils.book_new();
   const ws=XLSX.utils.aoa_to_sheet(rows);

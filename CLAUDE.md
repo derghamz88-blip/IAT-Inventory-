@@ -1,0 +1,29 @@
+# CLAUDE.md — IAT-Inventory- (تطبيق الجرد / Chicken Inventory)
+
+Single large `index.html` (~780 KB), GitHub Pages: derghamz88-blip.github.io/IAT-Inventory-/. Firebase project `iat-inventory-cbbd5`; data in `users/{admin}/data/main` (needs sign-in). Live on merge. Not IAT Orders.
+
+## What it does
+Tabs: inventory count, receivables (supplier receipts), orders, frozen, returns, waste. Exports Excel/JSON (Menu export -> chicken-inventory-DATE.json; ☁️ writes OneDrive `IAT-TRADING-INVENTORY/IAT-TRADING-INVENTORY-Backup.json`).
+
+## Rules that matter
+- Al Ghurair basket receipt = view `barir` in Receivables (`brr*` functions). Net = Gross − n × (basket kg `BRR.bw` + k × one-bag kg `BRR.kw`), each row picks 1/2/3 bags (`row.k`); old receipts without `bw` keep the old tare/tare2 calc. Totals recalc live on input. Receipt data: `r.basket.decl[{key,kg}]`, rows `[{key,n,gross,net}]`, key `sz:900` = whole chicken size, `p:Name` = cut.
+- Frozen goods are counted in CTN/PCS, kg calculated (count × carton weight `r.frozenW`, editable), Odoo gets KG. Names in `FROZEN_PRODUCTS` = Odoo names.
+- Same-day customer returns are added to the count qty sent to Odoo (`r.withReturns`). Credit notes for returns are future work.
+- Odoo upload: ⬆️ Odoo button -> Odoo- phone page `#inventory`; the app publishes the count xlsx (base64) to Firestore `published/odoo_count`.
+- LESSON: a past PR broke `saveRec` (records saved without products). After touching saveRec always run a save test for inventory / returns / waste / frozen.
+- Headless test: remove `#fb-login-screen`, set `S.tab=\"receivables\"` before `brrStart()`; serve xlsx 0.18.5 from npm (CDN blocked here).
+
+## Rules (قواعد ثابتة)
+- Before any change read `IAT_APPS_MAP.md` (OneDrive `IAT_backup\`) and open the latest real file; never rely on an old chat or memory. After a change, update its change log (سجل التعديلات) and tell Dergham where the new file goes.
+- Never move or rename files in the map section 3 "الملفات اللي الشغل معتمد عليها" (production.xlsm, print stickers.xlsx, iat_learn.json, iat_learn_drop.json, names_book.json, products_book.json, signal files, IAT_archive/, IAT_tender_days/, Desktop date/print folders).
+- Never commit, print or show `odoo_key.txt` or any key, password, PIN, token, `config.json`, WhatsApp link folder. Settings, state, books and logs stay out of git.
+- Odoo: show Dergham any change before doing it. The Odoo MCP connector is read-only.
+- Dubai time (UTC+4). Next Day orders/quotations arriving after ~10:00 Dubai belong to the NEXT production day; Tender goes to a later day too. Only Fresh can be same-day.
+- Breast stays kg (never turn "kg breast" into trays/Breast 500).
+- Cancelling in the quotations app (wa_app) removes it from quotations ONLY, never from IAT Orders. Cancels from WhatsApp X / reply / deleted message still sync.
+- WhatsApp message formats (orders, date message, alerts, replies like "S05340 HABIB") must not change: bots and parsers depend on them.
+- Driver names have one source: production.xlsm sheet DAta O4:O14.
+- Reply to Dergham in Levantine Arabic; code and files in English.
+
+## Workflow
+Change = branch + pull request. Dergham approves the merge. Never push to main. PR body starts with the attribution lines required by the project.

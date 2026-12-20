@@ -1,15 +1,17 @@
 # CLAUDE.md — IAT-Inventory- (تطبيق الجرد / Chicken Inventory)
 
-Single large `index.html` (~780 KB), GitHub Pages: derghamz88-blip.github.io/IAT-Inventory-/. Firebase project `iat-inventory-cbbd5`; data in `users/{admin}/data/main` (needs sign-in). Live on merge. Not IAT Orders.
+> **Read first:** the private repo `derghamz88-blip/iat-hub` (CLAUDE.md there) is the entry point and full map of all IAT apps; then come back here.
+
+Single large `index.html` (~780 KB), GitHub Pages: derghamz88-blip.github.io/IAT-Inventory-/. Firebase backend, data behind sign-in (details in private repo iat-hub). Live on merge. Not IAT Orders.
 
 ## What it does
-Tabs: inventory count, receivables (supplier receipts), orders, frozen, returns, waste. Exports Excel/JSON (Menu export -> chicken-inventory-DATE.json; ☁️ writes OneDrive `IAT-TRADING-INVENTORY/IAT-TRADING-INVENTORY-Backup.json`).
+Tabs: inventory count, receivables (supplier receipts), orders, frozen, returns, waste. Exports Excel/JSON (Menu export JSON; ☁️ cloud backup to OneDrive).
 
 ## Rules that matter
 - Al Ghurair basket receipt = view `barir` in Receivables (`brr*` functions). Net = Gross − n × (basket kg `BRR.bw` + k × one-bag kg `BRR.kw`), each row picks 1/2/3 bags (`row.k`); old receipts without `bw` keep the old tare/tare2 calc. Totals recalc live on input. Receipt data: `r.basket.decl[{key,kg}]`, rows `[{key,n,gross,net}]`, key `sz:900` = whole chicken size, `p:Name` = cut.
 - Frozen goods are counted in CTN/PCS, kg calculated (count × carton weight `r.frozenW`, editable), Odoo gets KG. Names in `FROZEN_PRODUCTS` = Odoo names.
 - Same-day customer returns are added to the count qty sent to Odoo (`r.withReturns`). Credit notes for returns are future work.
-- Odoo upload: ⬆️ Odoo button -> Odoo- phone page `#inventory`; the app publishes the count xlsx (base64) to Firestore `published/odoo_count`.
+- Odoo upload: ⬆️ Odoo button -> Odoo- phone page `#inventory`; the app publishes the count for the phone page.
 - LESSON: a past PR broke `saveRec` (records saved without products). After touching saveRec always run a save test for inventory / returns / waste / frozen.
 - Headless test: remove `#fb-login-screen`, set `S.tab="receivables"` before `brrStart()`; serve xlsx 0.18.5 from npm (CDN blocked here).
 
@@ -33,3 +35,5 @@ Any PR that changes how this app works, a rule, a file location or a definition 
 
 ## Recent changes
 - 2026-12-20: Cleaned the text (stray escape marks, spacing); added "Keep this file current" and this log.
+- 2026-12-20: Added the "Read first" pointer to the private iat-hub repo (map of all apps).
+- 2026-12-20: Internal details (paths, backend names, PIN scheme) moved to the private iat-hub; this file keeps only generic text.

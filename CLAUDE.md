@@ -1,5 +1,7 @@
 # CLAUDE.md — IAT-Inventory- (تطبيق الجرد / Chicken Inventory)
 
+> **Read first:** the private repo `derghamz88-blip/iat-hub` (CLAUDE.md there) is the entry point and full map of all IAT apps; then come back here.
+
 Single large `index.html` (~780 KB), GitHub Pages: derghamz88-blip.github.io/IAT-Inventory-/. Firebase project `iat-inventory-cbbd5`; data in `users/{admin}/data/main` (needs sign-in). Live on merge. Not IAT Orders.
 
 ## What it does
@@ -33,3 +35,4 @@ Any PR that changes how this app works, a rule, a file location or a definition 
 
 ## Recent changes
 - 2026-12-20: Cleaned the text (stray escape marks, spacing); added "Keep this file current" and this log.
+- 2026-12-20: Added the "Read first" pointer to the private iat-hub repo (map of all apps).

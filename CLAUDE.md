@@ -11,7 +11,7 @@ Tabs: inventory count, receivables (supplier receipts), orders, frozen, returns,
 - Same-day customer returns are added to the count qty sent to Odoo (`r.withReturns`). Credit notes for returns are future work.
 - Odoo upload: ⬆️ Odoo button -> Odoo- phone page `#inventory`; the app publishes the count xlsx (base64) to Firestore `published/odoo_count`.
 - LESSON: a past PR broke `saveRec` (records saved without products). After touching saveRec always run a save test for inventory / returns / waste / frozen.
-- Headless test: remove `#fb-login-screen`, set `S.tab=\"receivables\"` before `brrStart()`; serve xlsx 0.18.5 from npm (CDN blocked here).
+- Headless test: remove `#fb-login-screen`, set `S.tab="receivables"` before `brrStart()`; serve xlsx 0.18.5 from npm (CDN blocked here).
 
 ## Rules (قواعد ثابتة)
 - Before any change read `IAT_APPS_MAP.md` (OneDrive `IAT_backup\`) and open the latest real file; never rely on an old chat or memory. After a change, update its change log (سجل التعديلات) and tell Dergham where the new file goes.
@@ -27,3 +27,9 @@ Tabs: inventory count, receivables (supplier receipts), orders, frozen, returns,
 
 ## Workflow
 Change = branch + pull request. Dergham approves the merge. Never push to main. PR body starts with the attribution lines required by the project.
+
+## Keep this file current
+Any PR that changes how this app works, a rule, a file location or a definition must update this file in the same PR, and add a one-line dated entry to "Recent changes" below. Keep it short: no keys, passwords, PINs or tokens, and no details that are already clear from the code.
+
+## Recent changes
+- 2026-12-20: Cleaned the text (stray escape marks, spacing); added "Keep this file current" and this log.

@@ -9,7 +9,7 @@ Tabs: inventory count, receivables (supplier receipts), orders, frozen, returns,
 
 ## Rules that matter
 - Al Ghurair basket receipt = view `barir` in Receivables (`brr*` functions). Net = Gross − n × (basket kg `BRR.bw` + k × one-bag kg `BRR.kw`), each row picks 1/2/3 bags (`row.k`); old receipts without `bw` keep the old tare/tare2 calc. Totals recalc live on input. Receipt data: `r.basket.decl[{key,kg}]`, rows `[{key,n,gross,net}]`, key `sz:900` = whole chicken size, `p:Name` = cut.
-- Frozen goods are counted in CTN/PCS, kg calculated (count × carton weight `r.frozenW`, editable), Odoo gets KG. Names in `FROZEN_PRODUCTS` = Odoo names.
+- Frozen goods are counted in CTN/PCS, kg calculated (count × carton weight `r.frozenW`, editable), Odoo gets KG. Names in `FROZEN_PRODUCTS` = Odoo names. OPTIBIND (Odoo product 85, kg, tender additive) is in the list in KG (`noChicken`: sent to Odoo, left out of the frozen chicken KG total); `ensureOptibind()` adds/renames it in old saved lists.
 - Same-day customer returns are added to the count qty sent to Odoo (`r.withReturns`). Credit notes for returns are future work.
 - Odoo upload: ⬆️ Odoo button -> Odoo- phone page `#inventory`; the app publishes the count for the phone page.
 - LESSON: a past PR broke `saveRec` (records saved without products). After touching saveRec always run a save test for inventory / returns / waste / frozen.
@@ -38,6 +38,7 @@ A GitHub check (`CLAUDE.md check`, `.github/workflows/docs-check.yml`) fails a P
 After a merge, a GitHub Action (`.github/workflows/log-merged-pr.yml`) adds one `(auto-logged)` line (date, PR number, title) to "Recent changes" by itself when the PR did not touch this file; label `no-auto-log` skips it. It never replaces updating this file by hand when behaviour, a rule or a file location changes. Keep the list at most 25 lines (the Action trims older ones).
 
 ## Recent changes
+- 2026-12-23: Frozen list gets OPTIBIND (kg, matches Odoo name) so it is counted and uploaded with the rest; not added to the chicken KG totals.
 - 2026-12-20: Added the auto-log Action (`log-merged-pr.yml`): after each merged PR it adds a line to this list.
 - 2026-12-20: Added the CLAUDE.md check (GitHub Action) that fails PRs changing code without CLAUDE.md.
 - 2026-12-20: Cleaned the text (stray escape marks, spacing); added "Keep this file current" and this log.

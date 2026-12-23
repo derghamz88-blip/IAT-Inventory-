@@ -3566,13 +3566,21 @@ let FROZEN_PRODUCTS=[
   {id:6,name:'CHICKEN THIGH FRZN 12kg B/L/SL (Premium)',unit:'CTN',kgFactor:12},
   {id:7,name:'CHI. THIGH CHILLED BL/SL',unit:'KG',kgFactor:1},
   {id:8,name:'FRENCH FRIES',unit:'CTN',kgFactor:10},
-  {id:9,name:'OPTIBIND POWDER',unit:'KG',kgFactor:1},
+  {id:9,name:'OPTIBIND',unit:'KG',kgFactor:1,noChicken:true},
   {id:10,name:'T- CHI. BREAST TENDERIZED',unit:'KG',kgFactor:1},
   {id:11,name:'T-CHICKENCO TENDERIZED 400G',unit:'PCS',kgFactor:0.4},
   {id:12,name:'T-CHICKENCO TENDERIZED 500g',unit:'PCS',kgFactor:0.5},
   {id:13,name:'F- CHICKEN MINCED',unit:'KG',kgFactor:1},
 ];
-function loadFrozenProducts(){try{const s=localStorage.getItem(SK_FP);if(s)FROZEN_PRODUCTS=JSON.parse(s);}catch(e){}}
+// Optibind (Odoo product 'OPTIBIND', kg) is a tender additive, not chicken: counted in KG, sent to Odoo with the frozen rows,
+// but left out of the frozen chicken KG total (noChicken). Old saved lists get it added / renamed here.
+function ensureOptibind(){try{
+  if(!Array.isArray(FROZEN_PRODUCTS))return;
+  let o=FROZEN_PRODUCTS.find(x=>/^\s*optibind\b/i.test(x.name||''));
+  if(!o){o={id:Date.now(),name:'OPTIBIND',unit:'KG',kgFactor:1};FROZEN_PRODUCTS.push(o);}
+  o.name='OPTIBIND';o.unit='KG';o.kgFactor=1;o.noChicken=true;
+}catch(e){}}
+function loadFrozenProducts(){try{const s=localStorage.getItem(SK_FP);if(s)FROZEN_PRODUCTS=JSON.parse(s);}catch(e){}ensureOptibind();}
 function saveFrozenProducts(){try{localStorage.setItem(SK_FP,JSON.stringify(FROZEN_PRODUCTS));_scheduleSave();}catch(e){}}
 
 // ─── Frozen Tab Render ────────────────────────────
@@ -3706,7 +3714,7 @@ function useOrderInFormula(){
 function _invFrzIsKg(p){return String(p.unit||'').toUpperCase()==='KG';}
 function _invFrzW(r,p){if(_invFrzIsKg(p))return 1;const w=parseFloat(r?.frozenW?.[p.id]);return w>0?w:(parseFloat(p.kgFactor)||0);}
 function _invFrzRows(r){const fr=r?.frozen||{};return FROZEN_PRODUCTS.filter(p=>parseFloat(fr[p.id])>0).map(p=>{const q=parseFloat(fr[p.id])||0,w=_invFrzW(r,p);return{p,q,w,kg:q*w};});}
-function _invFrzKg(r){return _invFrzRows(r).reduce((s,x)=>s+x.kg,0);}
+function _invFrzKg(r){return _invFrzRows(r).reduce((s,x)=>s+(x.p.noChicken?0:x.kg),0);}
 function renderInvFrozen(r){
   const inf=ti('frozen');const fr=r.frozen||{};
   const last=[...(D.frozen||[])].sort((a,b)=>b.date.localeCompare(a.date))[0];
@@ -5692,7 +5700,7 @@ function applyBackup(data){
   if(data.D){D={inventories:[],receivables:[],returns:[],sales:[],daySales:[],stockSummaries:[],waste:[],production:[],frozen:[],...data.D};
     if(!D.frozen)D.frozen=[]; // ensure frozen exists even from old backups
     save();}
-  if(data.FROZEN_PRODUCTS&&data.FROZEN_PRODUCTS.length){FROZEN_PRODUCTS=data.FROZEN_PRODUCTS;saveFrozenProducts();}
+  if(data.FROZEN_PRODUCTS&&data.FROZEN_PRODUCTS.length){FROZEN_PRODUCTS=data.FROZEN_PRODUCTS;ensureOptibind();saveFrozenProducts();}
   if(data.NWC_TYPES&&data.NWC_TYPES.length){NWC_TYPES=data.NWC_TYPES;saveNWCTypes();}
   if(data.RP_DATA){RP_DATA=data.RP_DATA;saveRP();}
   FA=data.FA||[];FB=data.FB||[];
@@ -5953,7 +5961,7 @@ async function _loadAdminData(adminId){
     }catch(e){D.orders=[];}
     if(d.FA)FA=d.FA;if(d.FB)FB=d.FB;
     if(d.PRODUCTS&&d.PRODUCTS.length)PRODUCTS=d.PRODUCTS;
-    if(d.FROZEN_PRODUCTS&&d.FROZEN_PRODUCTS.length)FROZEN_PRODUCTS=d.FROZEN_PRODUCTS;
+    if(d.FROZEN_PRODUCTS&&d.FROZEN_PRODUCTS.length){FROZEN_PRODUCTS=d.FROZEN_PRODUCTS;ensureOptibind();}
     if(d.MD)MD=d.MD;if(d.SMD)SMD=d.SMD;
     recompute();
   } else if(window.$isAdmin){

@@ -13,6 +13,7 @@ Tabs: inventory count, receivables (supplier receipts), orders, frozen, returns,
 - Same-day customer returns are added to the count qty sent to Odoo (`r.withReturns`). Credit notes for returns are future work.
 - Odoo upload: ⬆️ Odoo button -> Odoo- phone page `#inventory`; the app publishes the count for the phone page.
 - LESSON: a past PR broke `saveRec` (records saved without products). After touching saveRec always run a save test for inventory / returns / waste / frozen.
+- Cloud save merges, never overwrites (owner 12-26): `_fbSaveNow` runs in a Firestore transaction, reads the cloud copy and merges the record lists by `id` (record this device did not change = cloud copy; changed here = ours, stamped `_u`; same record on two devices = later save wins). A delete (`delRec`) is remembered in `DEL` (also `chk-del-v1`) so an old copy cannot bring it back. Config (products, mappings, frozen list, settings) is only written when this device changed it. The page still loads the cloud copy once at sign-in; a device open on the old version keeps overwriting until it is reloaded.
 - Headless test: remove `#fb-login-screen`, set `S.tab="receivables"` before `brrStart()`; serve xlsx 0.18.5 from npm (CDN blocked here).
 
 ## Rules (قواعد ثابتة)
@@ -38,6 +39,7 @@ A GitHub check (`CLAUDE.md check`, `.github/workflows/docs-check.yml`) fails a P
 After a merge, a GitHub Action (`.github/workflows/log-merged-pr.yml`) adds one `(auto-logged)` line (date, PR number, title) to "Recent changes" by itself when the PR did not touch this file; label `no-auto-log` skips it. It never replaces updating this file by hand when behaviour, a rule or a file location changes. Keep the list at most 25 lines (the Action trims older ones).
 
 ## Recent changes
+- 2026-12-26: Cloud save is now a merge (transaction, per-record by id, deletes remembered): a phone left open no longer wipes a count saved on the laptop.
 - 2026-12-23: Frozen list gets OPTIBIND (kg, matches Odoo name) so it is counted and uploaded with the rest; not added to the chicken KG totals.
 - 2026-12-20: Added the auto-log Action (`log-merged-pr.yml`): after each merged PR it adds a line to this list.
 - 2026-12-20: Added the CLAUDE.md check (GitHub Action) that fails PRs changing code without CLAUDE.md.

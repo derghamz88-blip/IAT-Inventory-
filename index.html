@@ -11,7 +11,7 @@
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import{getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged,createUserWithEmailAndPassword,sendPasswordResetEmail}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import{getFirestore,doc,setDoc,getDoc,deleteDoc,collection,getDocs}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import{getFirestore,doc,setDoc,getDoc,deleteDoc,collection,getDocs,runTransaction}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 const _FC={apiKey:"AIzaSyDGX7RpEnmflXboLVUkaYjxhllMzvj0cBQ",authDomain:"iat-inventory-cbbd5.firebaseapp.com",projectId:"iat-inventory-cbbd5",storageBucket:"iat-inventory-cbbd5.firebasestorage.app",messagingSenderId:"138687412839",appId:"1:138687412839:web:ffe1a58ba3a3e1d52df2c2"};
 const _app=initializeApp(_FC);
 const _auth=getAuth(_app);
@@ -19,7 +19,7 @@ const _db=getFirestore(_app);
 // expose to window
 window.$auth=_auth;window.$db=_db;
 window.$doc=doc;window.$setDoc=setDoc;window.$getDoc=getDoc;window.$deleteDoc=deleteDoc;
-window.$col=collection;window.$getDocs=getDocs;
+window.$col=collection;window.$getDocs=getDocs;window.$runTx=runTransaction;
 window.$signIn=(e,p)=>signInWithEmailAndPassword(_auth,e,p);
 window.$signOut=()=>signOut(_auth);
 window.$createUser=(e,p)=>createUserWithEmailAndPassword(_auth,e,p);
@@ -3212,7 +3212,7 @@ function editRec(id){
   }
   S.view='form';render();
 }
-function delRec(id){if(!confirm('Delete?'))return;D[dk(S.tab)]=D[dk(S.tab)].filter(r=>r.id!==id);save();render();}
+function delRec(id){if(!confirm('Delete?'))return;D[dk(S.tab)]=D[dk(S.tab)].filter(r=>r.id!==id);if(window._markDeleted)window._markDeleted(id);save();render();}
 function toggleCard(id){S.expanded.has(id)?S.expanded.delete(id):S.expanded.add(id);render();}
 function saveRec(){
   const r=S.record;if(!r.date){alert('Please select a date!');return;}
@@ -5963,6 +5963,7 @@ async function _loadAdminData(adminId){
     if(d.PRODUCTS&&d.PRODUCTS.length)PRODUCTS=d.PRODUCTS;
     if(d.FROZEN_PRODUCTS&&d.FROZEN_PRODUCTS.length){FROZEN_PRODUCTS=d.FROZEN_PRODUCTS;ensureOptibind();}
     if(d.MD)MD=d.MD;if(d.SMD)SMD=d.SMD;
+    if(d.DEL){D_DEL={...D_DEL,...d.DEL};try{localStorage.setItem(_DEL_KEY,JSON.stringify(D_DEL));}catch(e){}}
     recompute();
   } else if(window.$isAdmin){
     // Firebase empty - upload local data to Firebase now
@@ -5982,6 +5983,7 @@ async function _loadAdminData(adminId){
       NWC_TYPES,RP_DATA,SH_DATA,updatedAt:Date.now()
     });
   }
+  _snapSync();
 }
 window._loadAdminData=_loadAdminData;
 
@@ -5992,16 +5994,93 @@ function _scheduleSave(){
   clearTimeout(_saveTimer);
   _saveTimer=setTimeout(_fbSaveNow,1500);
 }
+// ── Merge-on-save: a save never wipes what another device saved ──
+// Records are merged by id. A record this device did not change takes the cloud copy;
+// one it changed wins (stamped _u). Deleted ids are kept in DEL so an old copy cannot bring them back.
+const _MLISTS=['inventories','receivables','returns','sales','daySales','stockSummaries','waste','production','frozen'];
+const _MCFG=['FA','FB','PRODUCTS','MD','SMD','FROZEN_PRODUCTS'];
+const _DEL_KEY='chk-del-v1';
+let _SYNC={lists:{},cfg:{},set:{}};
+let D_DEL={};
+try{D_DEL=JSON.parse(localStorage.getItem(_DEL_KEY)||'{}')||{};}catch(e){D_DEL={};}
+function _cfgVal(k){return k==='FA'?FA:k==='FB'?FB:k==='PRODUCTS'?PRODUCTS:k==='MD'?MD:k==='SMD'?SMD:FROZEN_PRODUCTS;}
+function _setCfg(k,v){if(k==='FA')FA=v;else if(k==='FB')FB=v;else if(k==='PRODUCTS'){PRODUCTS=v;recompute();}else if(k==='MD')MD=v;else if(k==='SMD')SMD=v;else{FROZEN_PRODUCTS=v;try{ensureOptibind();}catch(e){}}}
+function _markDeleted(id){D_DEL[id]=Date.now();try{localStorage.setItem(_DEL_KEY,JSON.stringify(D_DEL));}catch(e){}}
+window._markDeleted=_markDeleted;
+// remember what the cloud had when we last synced, to know what THIS device changed
+function _snapSync(){
+  const l={};_MLISTS.forEach(k=>{const m={};(D[k]||[]).forEach(r=>{if(r&&r.id)m[r.id]=JSON.stringify(r);});l[k]=m;});
+  const c={};_MCFG.forEach(k=>{c[k]=JSON.stringify(_cfgVal(k));});
+  _SYNC.lists=l;_SYNC.cfg=c;_SYNC.set={NWC_TYPES:JSON.stringify(NWC_TYPES),RP_DATA:JSON.stringify(RP_DATA),SH_DATA:JSON.stringify(SH_DATA)};
+}
+window._snapSync=_snapSync;
+function _mergeList(k,loc,rem,del){
+  const base=_SYNC.lists[k]||{};
+  const remMap=new Map();(rem||[]).forEach(r=>{if(r&&r.id)remMap.set(r.id,r);});
+  const out=[];const seen=new Set();
+  (loc||[]).forEach(r=>{
+    if(!r||!r.id)return;seen.add(r.id);
+    const o=remMap.get(r.id);
+    let pick=r;
+    if(o){
+      const changed=JSON.stringify(r)!==base[r.id];
+      if(!changed)pick=o;                                  // untouched here: take the cloud copy (may be edited elsewhere)
+      else if((o._u||0)>(r._u||0))pick=o;                  // cloud one is newer
+    }
+    out.push(pick);
+  });
+  remMap.forEach((r,id)=>{if(!seen.has(id))out.push(r);}); // only in the cloud: keep
+  return out.filter(r=>{const t=del[r.id];return !(t&&(r._u||0)<=t);}); // deleted somewhere and not edited since
+}
 async function _fbSaveNow(){
   if(!window.$isAdmin||!window.$user)return;
   const uid=window.$user.uid;
   try{
-    await window.$setDoc(window.$doc(window.$db,'users',uid,'data','main'),{
-      D:JSON.parse(JSON.stringify(D)),FA,FB,PRODUCTS,MD,SMD,FROZEN_PRODUCTS,updatedAt:Date.now()
+    const db=window.$db;
+    const ref=window.$doc(db,'users',uid,'data','main');
+    const now=Date.now();
+    // stamp the records this device changed
+    _MLISTS.forEach(k=>(D[k]||[]).forEach(r=>{if(r&&r.id&&JSON.stringify(r)!==(_SYNC.lists[k]||{})[r.id]){r._u=now;}}));
+    let merged=null;
+    await window.$runTx(db,async tx=>{
+      const snap=await tx.get(ref);
+      const rd=snap.exists()?snap.data():{};
+      const rD=rd.D||{};
+      const del={...(rd.DEL||{}),...D_DEL};
+      Object.keys(D_DEL).forEach(i=>{if((rd.DEL||{})[i]>D_DEL[i])del[i]=rd.DEL[i];});
+      const cutoff=now-90*864e5;Object.keys(del).forEach(i=>{if(del[i]<cutoff)delete del[i];});
+      const m={D:{},DEL:del};
+      _MLISTS.forEach(k=>{m.D[k]=_mergeList(k,D[k],rD[k],del);});
+      m.D.orders=D.orders||[];
+      _MCFG.forEach(k=>{
+        const unchanged=JSON.stringify(_cfgVal(k))===_SYNC.cfg[k];
+        const rv=rd[k];
+        m[k]=(unchanged&&rv!==undefined&&rv!==null&&!(Array.isArray(rv)&&!rv.length&&_cfgVal(k).length))?rv:_cfgVal(k);
+      });
+      merged=m;
+      tx.set(ref,{D:JSON.parse(JSON.stringify(m.D)),DEL:m.DEL,FA:m.FA,FB:m.FB,PRODUCTS:m.PRODUCTS,MD:m.MD,SMD:m.SMD,FROZEN_PRODUCTS:m.FROZEN_PRODUCTS,updatedAt:now});
     });
-    await window.$setDoc(window.$doc(window.$db,'users',uid,'data','settings'),{
-      NWC_TYPES,RP_DATA,SH_DATA,updatedAt:Date.now()
+    // adopt the merged result here (keep the same arrays' order: ours first)
+    let gotNews=false;
+    _MLISTS.forEach(k=>{if(JSON.stringify(D[k])!==JSON.stringify(merged.D[k]))gotNews=true;D[k]=merged.D[k];});
+    _MCFG.forEach(k=>{if(JSON.stringify(_cfgVal(k))!==JSON.stringify(merged[k])){gotNews=true;_setCfg(k,merged[k]);}});
+    D_DEL=merged.DEL;
+    try{localStorage.setItem(_DEL_KEY,JSON.stringify(D_DEL));localStorage.setItem(SK,JSON.stringify(D));localStorage.setItem(SK_P,JSON.stringify(PRODUCTS));localStorage.setItem(SK_FA,JSON.stringify(FA));localStorage.setItem(SK_FB,JSON.stringify(FB));localStorage.setItem(SK_M,JSON.stringify(MD));localStorage.setItem(SK_SM,JSON.stringify(SMD));}catch(e){}
+    // settings doc: only overwrite what this device changed
+    const sref=window.$doc(db,'users',uid,'data','settings');
+    const ss=await window.$getDoc(sref);const sd=ss.exists()?ss.data():{};
+    const st={};
+    [['NWC_TYPES',NWC_TYPES],['RP_DATA',RP_DATA],['SH_DATA',SH_DATA]].forEach(([k,v])=>{
+      const unchanged=JSON.stringify(v)===_SYNC.set[k];
+      st[k]=(unchanged&&sd[k]!==undefined&&sd[k]!==null)?sd[k]:v;
     });
+    NWC_TYPES=st.NWC_TYPES;RP_DATA=st.RP_DATA;SH_DATA=st.SH_DATA;
+    await window.$setDoc(sref,{...st,updatedAt:now});
+    _snapSync();
+    if(gotNews){
+      try{recompute();showToast('🔄 Merged changes from another device');
+        const ae=document.activeElement;if(!(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)))render();}catch(e){}
+    }
   }catch(e){console.error('Save error:',e);}
 }
 window._fbSaveNow=_fbSaveNow;

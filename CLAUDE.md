@@ -13,6 +13,7 @@ Tabs: inventory count, receivables (supplier receipts), orders, frozen, returns,
 - Same-day customer returns are added to the count qty sent to Odoo (`r.withReturns`). Credit notes for returns are future work.
 - Odoo upload: ⬆️ Odoo button -> Odoo- phone page `#inventory`; the app publishes the count for the phone page.
 - LESSON: a past PR broke `saveRec` (records saved without products). After touching saveRec always run a save test for inventory / returns / waste / frozen.
+- Cloud save merges, never overwrites (owner 12-26): `_fbSaveNow` runs in a Firestore transaction, reads the cloud copy and merges the record lists by `id` (record this device did not change = cloud copy; changed here = ours, stamped `_u`; same record on two devices = later save wins). A delete (`delRec`) is remembered in `DEL` (also `chk-del-v1`) so an old copy cannot bring it back. Config (products, mappings, frozen list, settings) is only written when this device changed it. The page still loads the cloud copy once at sign-in; a device open on the old version keeps overwriting until it is reloaded.
 - Headless test: remove `#fb-login-screen`, set `S.tab="receivables"` before `brrStart()`; serve xlsx 0.18.5 from npm (CDN blocked here).
 
 ## Rules (قواعد ثابتة)
@@ -44,3 +45,4 @@ After a merge, a GitHub Action (`.github/workflows/log-merged-pr.yml`) adds one 
 - 2026-12-20: Cleaned the text (stray escape marks, spacing); added "Keep this file current" and this log.
 - 2026-12-20: Added the "Read first" pointer to the private iat-hub repo (map of all apps).
 - 2026-12-20: Internal details (paths, backend names, PIN scheme) moved to the private iat-hub; this file keeps only generic text.
+- 2026-12-26: Cloud save is now a merge (transaction, per-record by id, deletes remembered): a phone left open no longer wipes a count saved on the laptop.

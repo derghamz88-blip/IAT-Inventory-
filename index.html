@@ -6057,7 +6057,8 @@ async function _fbSaveNow(){
     // stamp the records this device changed
     _MLISTS.forEach(k=>(D[k]||[]).forEach(r=>{if(r&&r.id&&JSON.stringify(r)!==(_SYNC.lists[k]||{})[r.id]){r._u=now;}}));
     let merged=null;
-    await window.$runTx(db,async tx=>{
+    // offline Firestore calls can hang without an error: give up after a time limit so the red bar shows
+    await Promise.race([new Promise((_,rej)=>setTimeout(()=>rej(new Error('Save timed out (no connection?)')),window._saveTimeoutMs||25000)),window.$runTx(db,async tx=>{
       const snap=await tx.get(ref);
       const rd=snap.exists()?snap.data():{};
       const rD=rd.D||{};
@@ -6074,7 +6075,7 @@ async function _fbSaveNow(){
       });
       merged=m;
       tx.set(ref,{D:JSON.parse(JSON.stringify(m.D)),DEL:m.DEL,FA:m.FA,FB:m.FB,PRODUCTS:m.PRODUCTS,MD:m.MD,SMD:m.SMD,FROZEN_PRODUCTS:m.FROZEN_PRODUCTS,updatedAt:now});
-    });
+})]);
     // adopt the merged result here (keep the same arrays' order: ours first)
     let gotNews=false;
     _MLISTS.forEach(k=>{if(JSON.stringify(D[k])!==JSON.stringify(merged.D[k]))gotNews=true;D[k]=merged.D[k];});
@@ -6083,14 +6084,15 @@ async function _fbSaveNow(){
     try{localStorage.setItem(_DEL_KEY,JSON.stringify(D_DEL));localStorage.setItem(SK,JSON.stringify(D));localStorage.setItem(SK_P,JSON.stringify(PRODUCTS));localStorage.setItem(SK_FA,JSON.stringify(FA));localStorage.setItem(SK_FB,JSON.stringify(FB));localStorage.setItem(SK_M,JSON.stringify(MD));localStorage.setItem(SK_SM,JSON.stringify(SMD));}catch(e){}
     // settings doc: only overwrite what this device changed
     const sref=window.$doc(db,'users',uid,'data','settings');
-    const ss=await window.$getDoc(sref);const sd=ss.exists()?ss.data():{};
+    const _lim=p=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('Save timed out (no connection?)')),window._saveTimeoutMs||25000))]);
+    const ss=await _lim(window.$getDoc(sref));const sd=ss.exists()?ss.data():{};
     const st={};
     [['NWC_TYPES',NWC_TYPES],['RP_DATA',RP_DATA],['SH_DATA',SH_DATA]].forEach(([k,v])=>{
       const unchanged=JSON.stringify(v)===_SYNC.set[k];
       st[k]=(unchanged&&sd[k]!==undefined&&sd[k]!==null)?sd[k]:v;
     });
     NWC_TYPES=st.NWC_TYPES;RP_DATA=st.RP_DATA;SH_DATA=st.SH_DATA;
-    await window.$setDoc(sref,{...st,updatedAt:now});
+    await _lim(window.$setDoc(sref,{...st,updatedAt:now}));
     _snapSync();
     if(window._dirtyVer===_verAtStart)window._cloudDirty=false;
     _saveFailHide();

@@ -5991,9 +5991,24 @@ window._loadAdminData=_loadAdminData;
 let _saveTimer=null;
 function _scheduleSave(){
   if(!window.$isAdmin)return; // View-only: never save
+  window._cloudDirty=true;window._dirtyVer=(window._dirtyVer||0)+1;
   clearTimeout(_saveTimer);
   _saveTimer=setTimeout(_fbSaveNow,1500);
 }
+// A failed cloud save must be seen: red bar until it goes through, auto-retry, warn before leaving
+let _failTimer=null;
+function _saveFailShow(e){
+  let b=document.getElementById('save-fail-banner');
+  if(!b){
+    b=document.createElement('div');b.id='save-fail-banner';
+    b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#C62828;color:#fff;padding:10px 12px;font:600 14px/1.4 system-ui,sans-serif;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.4)';
+    b.innerHTML='<span>⚠️ NOT saved to the cloud. Do not close this page. Trying again…</span> <button style="margin-inline-start:10px;padding:4px 12px;border:0;border-radius:6px;font-weight:700" onclick="window._fbSaveNow()">Retry now</button>';
+    document.body.appendChild(b);
+  }
+  clearTimeout(_failTimer);_failTimer=setTimeout(()=>window._fbSaveNow(),20000);
+}
+function _saveFailHide(){clearTimeout(_failTimer);document.getElementById('save-fail-banner')?.remove();}
+window.addEventListener('beforeunload',ev=>{if(window.$isAdmin&&(window._cloudDirty||document.getElementById('save-fail-banner'))){ev.preventDefault();ev.returnValue='';}});
 // ── Merge-on-save: a save never wipes what another device saved ──
 // Records are merged by id. A record this device did not change takes the cloud copy;
 // one it changed wins (stamped _u). Deleted ids are kept in DEL so an old copy cannot bring them back.
@@ -6038,11 +6053,12 @@ async function _fbSaveNow(){
   try{
     const db=window.$db;
     const ref=window.$doc(db,'users',uid,'data','main');
-    const now=Date.now();
+    const now=Date.now();const _verAtStart=window._dirtyVer;
     // stamp the records this device changed
     _MLISTS.forEach(k=>(D[k]||[]).forEach(r=>{if(r&&r.id&&JSON.stringify(r)!==(_SYNC.lists[k]||{})[r.id]){r._u=now;}}));
     let merged=null;
-    await window.$runTx(db,async tx=>{
+    // offline Firestore calls can hang without an error: give up after a time limit so the red bar shows
+    await Promise.race([new Promise((_,rej)=>setTimeout(()=>rej(new Error('Save timed out (no connection?)')),window._saveTimeoutMs||25000)),window.$runTx(db,async tx=>{
       const snap=await tx.get(ref);
       const rd=snap.exists()?snap.data():{};
       const rD=rd.D||{};
@@ -6059,7 +6075,7 @@ async function _fbSaveNow(){
       });
       merged=m;
       tx.set(ref,{D:JSON.parse(JSON.stringify(m.D)),DEL:m.DEL,FA:m.FA,FB:m.FB,PRODUCTS:m.PRODUCTS,MD:m.MD,SMD:m.SMD,FROZEN_PRODUCTS:m.FROZEN_PRODUCTS,updatedAt:now});
-    });
+})]);
     // adopt the merged result here (keep the same arrays' order: ours first)
     let gotNews=false;
     _MLISTS.forEach(k=>{if(JSON.stringify(D[k])!==JSON.stringify(merged.D[k]))gotNews=true;D[k]=merged.D[k];});
@@ -6068,20 +6084,23 @@ async function _fbSaveNow(){
     try{localStorage.setItem(_DEL_KEY,JSON.stringify(D_DEL));localStorage.setItem(SK,JSON.stringify(D));localStorage.setItem(SK_P,JSON.stringify(PRODUCTS));localStorage.setItem(SK_FA,JSON.stringify(FA));localStorage.setItem(SK_FB,JSON.stringify(FB));localStorage.setItem(SK_M,JSON.stringify(MD));localStorage.setItem(SK_SM,JSON.stringify(SMD));}catch(e){}
     // settings doc: only overwrite what this device changed
     const sref=window.$doc(db,'users',uid,'data','settings');
-    const ss=await window.$getDoc(sref);const sd=ss.exists()?ss.data():{};
+    const _lim=p=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('Save timed out (no connection?)')),window._saveTimeoutMs||25000))]);
+    const ss=await _lim(window.$getDoc(sref));const sd=ss.exists()?ss.data():{};
     const st={};
     [['NWC_TYPES',NWC_TYPES],['RP_DATA',RP_DATA],['SH_DATA',SH_DATA]].forEach(([k,v])=>{
       const unchanged=JSON.stringify(v)===_SYNC.set[k];
       st[k]=(unchanged&&sd[k]!==undefined&&sd[k]!==null)?sd[k]:v;
     });
     NWC_TYPES=st.NWC_TYPES;RP_DATA=st.RP_DATA;SH_DATA=st.SH_DATA;
-    await window.$setDoc(sref,{...st,updatedAt:now});
+    await _lim(window.$setDoc(sref,{...st,updatedAt:now}));
     _snapSync();
+    if(window._dirtyVer===_verAtStart)window._cloudDirty=false;
+    _saveFailHide();
     if(gotNews){
       try{recompute();showToast('🔄 Merged changes from another device');
         const ae=document.activeElement;if(!(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)))render();}catch(e){}
     }
-  }catch(e){console.error('Save error:',e);}
+  }catch(e){console.error('Save error:',e);_saveFailShow(e);}
 }
 window._fbSaveNow=_fbSaveNow;
 

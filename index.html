@@ -410,6 +410,7 @@ function load(){
 }
 function save(){
   try{localStorage.setItem(SK,JSON.stringify(D));}catch(e){}
+  try{_pendUpdate();}catch(e){console.error(e);}
   _scheduleSave();
 }
 function loadFormulas(){try{const a=localStorage.getItem(SK_FA),b=localStorage.getItem(SK_FB);FA=a?JSON.parse(a):[];FB=b?JSON.parse(b):[];}catch(e){FA=[];FB=[];}}
@@ -417,6 +418,8 @@ function saveFormulas(){
   localStorage.setItem(SK_FA,JSON.stringify(FA));localStorage.setItem(SK_FB,JSON.stringify(FB));
   _scheduleSave();
 }
+// today on this device's clock (toISOString is UTC: before 04:00 Dubai it still gives yesterday)
+function _today(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function gid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,5);}
 function emptyItems(){const o={};PRODUCTS.forEach(p=>o[p]={kg:'',pcs:''});return o;}
 function newRec(){return{id:gid(),date:new Date().toISOString().split('T')[0],notes:'',items:emptyItems()};}
@@ -712,7 +715,7 @@ function renderList(){
     <div><h2 style="margin:0;font-size:16px;color:${inf.color}">${inf.emoji} ${inf.ar}</h2>
     <p style="margin:2px 0 0;color:#78909C;font-size:11px">${recs.length} record(s)${filtered?' (filtered)':''}</p></div>
     <div style="display:flex;gap:5px;flex-wrap:wrap">
-      ${S.tab==='receivables'?`<button class="btn" style="background:#2E7D32;color:#fff;padding:7px 16px" onclick="CWC_EXPECTED=0;CWC_ROWS=[{id:1,sh:'',ctns:'',gross:'',cwt:''}];CWC_ID=1;RC={supplier:'',date:RC.date||new Date().toISOString().split('T')[0],temp:'',ctns:{},sizePcs:{},smallPcs:10,largePcs:8,cuts:{},extraItems:{}};S.view='receipt';render()">📥 + New Receivables</button>`:`<button class="btn" style="background:${inf.color};color:#fff;padding:7px 16px" onclick="startNew()">+ New ${inf.ar}</button>`}
+      ${S.tab==='receivables'?`<button class="btn" style="background:#2E7D32;color:#fff;padding:7px 16px" onclick="CWC_EXPECTED=0;CWC_ROWS=[{id:1,sh:'',ctns:'',gross:'',cwt:''}];CWC_ID=1;RC={supplier:'',date:_today(),temp:'',ctns:{},sizePcs:{},smallPcs:10,largePcs:8,cuts:{},extraItems:{}};S.view='receipt';render()">📥 + New Receivables</button>`:`<button class="btn" style="background:${inf.color};color:#fff;padding:7px 16px" onclick="startNew()">+ New ${inf.ar}</button>`}
     </div></div>`;
   if(!recs.length){
     h+=`<div class="empty" style="border:2px dashed ${inf.border}"><div style="font-size:36px;margin-bottom:7px">${inf.emoji}</div>
@@ -1070,6 +1073,7 @@ function renderReceiptCalc(){
   </div>`;
 }
 function saveReceiptAsRec(){
+  if(!RC.date){alert('Please select a date!');return;}
   const t=getRCTotals();
   if(t.chickenKG===0&&!Object.keys(RC.extraItems||{}).length){alert('No data entered!');return;}
   const items=emptyItems();
@@ -1139,7 +1143,7 @@ function loadBRR(){try{const s=localStorage.getItem(SK_BRR);if(s)BRR_CFG={...BRR
 function saveBRRCfg(){try{localStorage.setItem(SK_BRR,JSON.stringify(BRR_CFG));}catch(e){}}
 let BRR=null,BRR_RID=0;
 function _brrId(){return ++BRR_RID;}
-function _brrNew(){loadBRR();BRR_RID=0;return{editId:null,supplier:'Al Ghurair',date:new Date().toISOString().split('T')[0],temp:'',
+function _brrNew(){loadBRR();BRR_RID=0;return{editId:null,supplier:'Al Ghurair',date:_today(),temp:'',
   tare:String(BRR_CFG.tare),split:String(BRR_CFG.split),tare2:String(BRR_CFG.tare2),big:String(BRR_CFG.big),
   bw:String(BRR_CFG.bw),kw:String(BRR_CFG.kw),
   decl:[{id:_brrId(),key:'sz:900',kg:''}],rows:[{id:_brrId(),key:'sz:900',n:'',gross:'',k:1}]};}
@@ -1283,6 +1287,7 @@ function brrDelRow(id){BRR.rows=BRR.rows.filter(r=>r.id!==id);if(!BRR.rows.lengt
 function brrAddDecl(){const last=BRR.decl[BRR.decl.length-1];BRR.decl.push({id:_brrId(),key:last?_brrNextKey(last.key):'sz:900',kg:''});render();_brrFocusLast('brr-decl',1);}
 function brrDelDecl(id){BRR.decl=BRR.decl.filter(r=>r.id!==id);if(!BRR.decl.length)BRR.decl=[{id:_brrId(),key:'sz:900',kg:''}];render();}
 function brrSave(){
+  if(!BRR.date){alert('Please select a date!');return;}
   const c=brrCalc();
   const decl=BRR.decl.filter(d=>_brrN(d.kg)>0).map(d=>({key:d.key,kg:_brrN(d.kg)}));
   const rows=c.rows.filter(r=>r.gN>0).map(r=>{const o={key:r.key,n:r.nN,gross:r.gN,net:+r.net.toFixed(3)};if(c.bags)o.k=r.bk;else{o.bt=r.bt;if(r.t)o.t=r.t;}return o;});
@@ -5944,7 +5949,7 @@ async function _fbBoot(){
     showToast(window.$isAdmin?'✅ Admin mode':'👁 View-only mode');
     if(!window.$isAdmin)setTimeout(checkPublished,1500);
   }catch(ex){
-    console.error(ex);showToast('⚠️ Load error');
+    console.error(ex);showToast('⚠️ Load error');_loadFailShow();
   }
   render();
   setTimeout(checkDraft,400);
@@ -5974,6 +5979,7 @@ async function _loadAdminData(adminId){
   if(mainSnap.exists()){
     // Firebase has data - load it
     const d=mainSnap.data();
+    const _localD=D;
     if(d.D)D={inventories:[],receivables:[],returns:[],sales:[],daySales:[],stockSummaries:[],waste:[],production:[],frozen:[],orders:[],...d.D};
 
     // تحميل orders من collection منفصل
@@ -5987,6 +5993,8 @@ async function _loadAdminData(adminId){
     if(d.MD)MD=d.MD;if(d.SMD)SMD=d.SMD;
     if(d.DEL){D_DEL={...D_DEL,...d.DEL};try{localStorage.setItem(_DEL_KEY,JSON.stringify(D_DEL));}catch(e){}}
     recompute();
+    _snapSync();
+    _recoverLocal(_localD); // records saved on this device that never reached the cloud
   } else if(window.$isAdmin){
     // Firebase empty - upload local data to Firebase now
     showToast('☁️ Uploading local data to Firebase...');
@@ -6005,18 +6013,28 @@ async function _loadAdminData(adminId){
       NWC_TYPES,RP_DATA,SH_DATA,updatedAt:Date.now()
     });
   }
-  _snapSync();
+  _SYNC.set=_setSnap();
 }
 window._loadAdminData=_loadAdminData;
 
 // ── Firebase save (admin only) ──────────────────────
 let _saveTimer=null;
 function _scheduleSave(){
-  if(!window.$isAdmin)return; // View-only: never save
+  if(!window.$isAdmin){if(window.$isView)_viewNoSaveShow();return;} // View-only: never save, and say so
   window._cloudDirty=true;window._dirtyVer=(window._dirtyVer||0)+1;
   clearTimeout(_saveTimer);
-  _saveTimer=setTimeout(_fbSaveNow,1500);
+  _saveTimer=setTimeout(_fbSaveNow,400);
 }
+// leaving the page or switching app: send a waiting save at once
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&window.$isAdmin&&window._cloudDirty){clearTimeout(_saveTimer);_fbSaveNow();}});
+function _topBar(id,html){
+  let b=document.getElementById(id);if(b)return b;
+  b=document.createElement('div');b.id=id;
+  b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99998;background:#C62828;color:#fff;padding:10px 12px;font:600 14px/1.4 system-ui,sans-serif;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.4)';
+  b.innerHTML=html;document.body.appendChild(b);return b;
+}
+function _viewNoSaveShow(){_topBar('view-nosave','⚠️ NOT SAVED: this account is VIEW ONLY. Sign in with the main account on THIS device (menu ⋮ → Sign out) and the record will be offered back. <button style="margin-inline-start:10px;padding:4px 12px;border:0;border-radius:6px;font-weight:700" onclick="this.parentNode.remove()">OK</button>');}
+function _loadFailShow(){_topBar('load-fail-banner','⚠️ Could not read the cloud: this is an OLD copy from this device. <button style="margin-inline-start:10px;padding:4px 12px;border:0;border-radius:6px;font-weight:700" onclick="location.reload()">Reload</button>');}
 // A failed cloud save must be seen: red bar until it goes through, auto-retry, warn before leaving
 let _failTimer=null;
 function _saveFailShow(e){
@@ -6045,10 +6063,62 @@ function _setCfg(k,v){if(k==='FA')FA=v;else if(k==='FB')FB=v;else if(k==='PRODUC
 function _markDeleted(id){D_DEL[id]=Date.now();try{localStorage.setItem(_DEL_KEY,JSON.stringify(D_DEL));}catch(e){}}
 window._markDeleted=_markDeleted;
 // remember what the cloud had when we last synced, to know what THIS device changed
-function _snapSync(){
-  const l={};_MLISTS.forEach(k=>{const m={};(D[k]||[]).forEach(r=>{if(r&&r.id)m[r.id]=JSON.stringify(r);});l[k]=m;});
-  const c={};_MCFG.forEach(k=>{c[k]=JSON.stringify(_cfgVal(k));});
-  _SYNC.lists=l;_SYNC.cfg=c;_SYNC.set={NWC_TYPES:JSON.stringify(NWC_TYPES),RP_DATA:JSON.stringify(RP_DATA),SH_DATA:JSON.stringify(SH_DATA)};
+function _setSnap(){return{NWC_TYPES:JSON.stringify(NWC_TYPES),RP_DATA:JSON.stringify(RP_DATA),SH_DATA:JSON.stringify(SH_DATA)};}
+function _snapSync(srcD,srcC){
+  const l={};_MLISTS.forEach(k=>{const m={};((srcD||D)[k]||[]).forEach(r=>{if(r&&r.id)m[r.id]=JSON.stringify(r);});l[k]=m;});
+  const c={};_MCFG.forEach(k=>{c[k]=JSON.stringify(srcC?srcC[k]:_cfgVal(k));});
+  _SYNC.lists=l;_SYNC.cfg=c;_SYNC.set=_setSnap();
+}
+// ── Records not yet in the cloud are kept on this device (chk-pend-v1) until the cloud has them ──
+// {id:{k:list,r:record,t:time,v:1 when typed in a view-only account}}
+const _PEND_KEY='chk-pend-v1',_PSKIP_KEY='chk-pend-skip-v1';
+function _lsObj(k){try{return JSON.parse(localStorage.getItem(k)||'{}')||{};}catch(e){return{};}}
+function _pendUpdate(){
+  if(!window._pendReady)return;
+  const old=_lsObj(_PEND_KEY),p={},nu=r=>JSON.stringify({...r,_u:0});
+  // typed on this device in a view-only account and not taken in yet: keep
+  Object.keys(old).forEach(id=>{if(old[id].v||!window._cloudLoaded)p[id]=old[id];});
+  _MLISTS.forEach(k=>(D[k]||[]).forEach(r=>{
+    if(!r||!r.id||JSON.stringify(r)===(_SYNC.lists[k]||{})[r.id])return;
+    const o=old[r.id];
+    p[r.id]={k,r,t:o&&nu(o.r)===nu(r)?o.t:Date.now(),...(window.$isView?{v:1}:{})};
+  }));
+  Object.keys(p).forEach(id=>{if(D_DEL[id]>=p[id].t)delete p[id];});
+  localStorage.setItem(_PEND_KEY,JSON.stringify(p));
+}
+// After the cloud copy is loaded: put back what this device saved and the cloud never got.
+function _recoverLocal(localD){
+  window._cloudLoaded=true;
+  const pend=_lsObj(_PEND_KEY),skip=_lsObj(_PSKIP_KEY),auto=[],ask=[];
+  const cloud={};_MLISTS.forEach(k=>(D[k]||[]).forEach(r=>{if(r&&r.id)cloud[r.id]=r;}));
+  Object.keys(pend).forEach(id=>{
+    const e=pend[id],o=cloud[id];
+    if(!e||!e.r||!_MLISTS.includes(e.k)||D_DEL[id]>=e.t||skip[id])return;
+    if(o&&((o._u||0)>=e.t||JSON.stringify({...o,_u:0})===JSON.stringify({...e.r,_u:0})))return; // the cloud has it, or a later edit
+    (e.v?ask:auto).push(e);
+  });
+  // saved before this feature existed: in this device's copy, not in the cloud, not deleted, made in the last 7 days (the id holds its time)
+  _MLISTS.forEach(k=>((localD||{})[k]||[]).forEach(r=>{
+    if(!r||!r.id||cloud[r.id]||pend[r.id]||D_DEL[r.id]||skip[r.id])return;
+    const t=parseInt(String(r.id).slice(0,8),36);
+    if(t>Date.now()-7*864e5&&t<=Date.now()+864e5)ask.push({k,r,t});
+  }));
+  if(!auto.length&&!ask.length){if(!window.$isView)localStorage.removeItem(_PEND_KEY);return;}
+  const line=e=>'• '+(REC_TYPE_MAP[e.k]||e.k)+' '+(e.r.date||'(no date)')+(e.r.notes?' '+e.r.notes:'')+(e.r.items&&e.k!=='frozen'?' — '+combinedKg(e.r).toFixed(2)+' KG':'');
+  if(!window.$isAdmin){
+    try{ask.concat(auto).forEach(e=>{pend[e.r.id]={...e,v:1};});localStorage.setItem(_PEND_KEY,JSON.stringify(pend));}catch(e){}
+    _viewNoSaveShow();return;
+  }
+  let take=auto;
+  if(ask.length){
+    if(confirm('Found on this device but NOT in the cloud:\n\n'+ask.map(line).join('\n')+'\n\nOK = add to the cloud\nCancel = do not add')) take=auto.concat(ask);
+    else{ask.forEach(e=>{skip[e.r.id]=Date.now();delete pend[e.r.id];});try{localStorage.setItem(_PSKIP_KEY,JSON.stringify(skip));localStorage.setItem(_PEND_KEY,JSON.stringify(pend));}catch(e){}}
+  }
+  if(!take.length)return;
+  take.forEach(e=>{const r=JSON.parse(JSON.stringify(e.r));const i=D[e.k].findIndex(x=>x.id===r.id);if(i>=0)D[e.k][i]=r;else D[e.k]=[r,...D[e.k]];delete pend[r.id];});
+  try{localStorage.setItem(_PEND_KEY,JSON.stringify(pend));}catch(e){}
+  save();
+  setTimeout(()=>showToast('♻️ '+take.length+' record(s) from this device put back'),600);
 }
 window._snapSync=_snapSync;
 function _mergeList(k,loc,rem,del){
@@ -6069,7 +6139,13 @@ function _mergeList(k,loc,rem,del){
   remMap.forEach((r,id)=>{if(!seen.has(id))out.push(r);}); // only in the cloud: keep
   return out.filter(r=>{const t=del[r.id];return !(t&&(r._u||0)<=t);}); // deleted somewhere and not edited since
 }
+let _saving=false,_saveAgain=false;
 async function _fbSaveNow(){
+  if(_saving){_saveAgain=true;return;}
+  _saving=true;
+  try{await _fbSaveRun();}finally{_saving=false;if(_saveAgain){_saveAgain=false;_scheduleSave();}}
+}
+async function _fbSaveRun(){
   if(!window.$isAdmin||!window.$user)return;
   const uid=window.$user.uid;
   try{
@@ -6078,12 +6154,15 @@ async function _fbSaveNow(){
     const now=Date.now();const _verAtStart=window._dirtyVer;
     // stamp the records this device changed
     _MLISTS.forEach(k=>(D[k]||[]).forEach(r=>{if(r&&r.id&&JSON.stringify(r)!==(_SYNC.lists[k]||{})[r.id]){r._u=now;}}));
-    let merged=null;
+    let merged=null,sentL=null,sentC=null;const hadPend=Object.keys(_lsObj(_PEND_KEY)).length>0;
     // offline Firestore calls can hang without an error: give up after a time limit so the red bar shows
     await Promise.race([new Promise((_,rej)=>setTimeout(()=>rej(new Error('Save timed out (no connection?)')),window._saveTimeoutMs||25000)),window.$runTx(db,async tx=>{
       const snap=await tx.get(ref);
       const rd=snap.exists()?snap.data():{};
       const rD=rd.D||{};
+      // what this device has at this moment: anything different later was typed while the save was on its way
+      sentL={};_MLISTS.forEach(k=>{sentL[k]={};(D[k]||[]).forEach(r=>{if(r&&r.id)sentL[k][r.id]=JSON.stringify(r);});});
+      sentC={};_MCFG.forEach(k=>{sentC[k]=JSON.stringify(_cfgVal(k));});
       const del={...(rd.DEL||{}),...D_DEL};
       Object.keys(D_DEL).forEach(i=>{if((rd.DEL||{})[i]>D_DEL[i])del[i]=rd.DEL[i];});
       const cutoff=now-90*864e5;Object.keys(del).forEach(i=>{if(del[i]<cutoff)delete del[i];});
@@ -6095,14 +6174,24 @@ async function _fbSaveNow(){
         const rv=rd[k];
         m[k]=(unchanged&&rv!==undefined&&rv!==null&&!(Array.isArray(rv)&&!rv.length&&_cfgVal(k).length))?rv:_cfgVal(k);
       });
-      merged=m;
+      merged=JSON.parse(JSON.stringify(m)); // own copy: a later edit of a record here must not look already saved
       tx.set(ref,{D:JSON.parse(JSON.stringify(m.D)),DEL:m.DEL,FA:m.FA,FB:m.FB,PRODUCTS:m.PRODUCTS,MD:m.MD,SMD:m.SMD,FROZEN_PRODUCTS:m.FROZEN_PRODUCTS,updatedAt:now});
 })]);
     // adopt the merged result here (keep the same arrays' order: ours first)
     let gotNews=false;
-    _MLISTS.forEach(k=>{if(JSON.stringify(D[k])!==JSON.stringify(merged.D[k]))gotNews=true;D[k]=merged.D[k];});
-    _MCFG.forEach(k=>{if(JSON.stringify(_cfgVal(k))!==JSON.stringify(merged[k])){gotNews=true;_setCfg(k,merged[k]);}});
-    D_DEL=merged.DEL;
+    const _late={};_MLISTS.forEach(k=>{_late[k]=(D[k]||[]).filter(r=>r&&r.id&&JSON.stringify(r)!==sentL[k][r.id]);});
+    const _lateC=_MCFG.filter(k=>JSON.stringify(_cfgVal(k))!==sentC[k]);
+    _snapSync(merged.D,merged);
+    const _del={...merged.DEL};Object.keys(D_DEL).forEach(i=>{if(D_DEL[i]>(_del[i]||0)&&D_DEL[i]>=now)_del[i]=D_DEL[i];});
+    _MLISTS.forEach(k=>{
+      const lt=new Map(_late[k].map(r=>[r.id,r]));
+      const nl=merged.D[k].map(r=>{const x=lt.get(r.id);if(x)lt.delete(r.id);return x||r;}).filter(r=>!(_del[r.id]>=now));
+      const res=[...lt.values(),...nl];
+      if(JSON.stringify(D[k])!==JSON.stringify(res))gotNews=true;D[k]=res;
+    });
+    _MCFG.forEach(k=>{if(!_lateC.includes(k)&&JSON.stringify(_cfgVal(k))!==JSON.stringify(merged[k])){gotNews=true;_setCfg(k,merged[k]);}});
+    D_DEL=_del;
+    try{_pendUpdate();}catch(e){}
     try{localStorage.setItem(_DEL_KEY,JSON.stringify(D_DEL));localStorage.setItem(SK,JSON.stringify(D));localStorage.setItem(SK_P,JSON.stringify(PRODUCTS));localStorage.setItem(SK_FA,JSON.stringify(FA));localStorage.setItem(SK_FB,JSON.stringify(FB));localStorage.setItem(SK_M,JSON.stringify(MD));localStorage.setItem(SK_SM,JSON.stringify(SMD));}catch(e){}
     // settings doc: only overwrite what this device changed
     const sref=window.$doc(db,'users',uid,'data','settings');
@@ -6115,9 +6204,10 @@ async function _fbSaveNow(){
     });
     NWC_TYPES=st.NWC_TYPES;RP_DATA=st.RP_DATA;SH_DATA=st.SH_DATA;
     await _lim(window.$setDoc(sref,{...st,updatedAt:now}));
-    _snapSync();
+    _SYNC.set=_setSnap();
     if(window._dirtyVer===_verAtStart)window._cloudDirty=false;
     _saveFailHide();
+    if(hadPend&&!window._cloudDirty&&!gotNews)showToast('☁️ Saved to the cloud');
     if(gotNews){
       try{recompute();showToast('🔄 Merged changes from another device');
         const ae=document.activeElement;if(!(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)))render();}catch(e){}
@@ -7181,7 +7271,7 @@ function ctResetTree(){
 
 // ═══ BOOT ════════════════════════════════════════════
 // Load local defaults first
-loadProducts();loadMapping();loadStockMapping();loadSH();loadRP();loadNWCTypes();loadFrozenProducts();load();loadFormulas();migrateCompact();
+loadProducts();loadMapping();loadStockMapping();loadSH();loadRP();loadNWCTypes();loadFrozenProducts();load();loadFormulas();migrateCompact();_snapSync();window._pendReady=true;
 checkODCallback();
 // Show login - Firebase onAuthStateChanged handles the rest
 _showLogin();

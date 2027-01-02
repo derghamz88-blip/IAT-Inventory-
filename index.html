@@ -4,10 +4,29 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>🐔 Chicken Inventory</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="https://alcdn.msauth.net/browser/3.26.1/js/msal-browser.min.js"></script>
+<script>
+// Excel / PDF / image libraries are NOT loaded at start (they blocked the page from opening).
+// They load in the background after the page is up, or at once when an export / Excel read needs them.
+window._libUrls={
+  xlsx:['https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',()=>window.XLSX],
+  html2canvas:['https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',()=>window.html2canvas],
+  jspdf:['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',()=>window.jspdf]
+};
+window._libP={};
+window.needLib=function(name){
+  const d=window._libUrls[name];
+  if(d[1]())return Promise.resolve();
+  if(window._libP[name])return window._libP[name];
+  window._libP[name]=new Promise((res,rej)=>{
+    const sc=document.createElement('script');sc.src=d[0];
+    sc.onload=()=>res();
+    sc.onerror=()=>{delete window._libP[name];rej(new Error('Could not load '+name+' (check the internet)'));};
+    document.head.appendChild(sc);
+  });
+  return window._libP[name];
+};
+window.needLibs=function(list){return Promise.all(list.map(window.needLib));};
+</script>
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import{getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged,createUserWithEmailAndPassword,sendPasswordResetEmail}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
@@ -5060,7 +5079,7 @@ async function exportFormulaImage(fid){
   btn.textContent='🖼️';btn.disabled=false;
 }
 async function exportFormulaPDF(fid){
-  const btn=event.target;btn.textContent='⏳';btn.disabled=true;
+  const btn=(window._exEv||event).target;btn.textContent='⏳';btn.disabled=true;
   try{
     const html=fid==='diff'?buildDiffExportHTML():buildFormulaExportHTML(fid);
     if(!html){alert('No data to export');btn.textContent='📄';btn.disabled=false;return;}
@@ -5155,7 +5174,7 @@ async function exportProductionImage(id){
   btn.textContent='🖼️';btn.disabled=false;
 }
 async function exportProductionPDF(id){
-  const btn=event.target;btn.textContent='⏳';btn.disabled=true;
+  const btn=(window._exEv||event).target;btn.textContent='⏳';btn.disabled=true;
   try{
     const html=buildProductionReportHTML(id);
     if(!html){alert('No Input/Output/Waste data to export');btn.textContent='📄';btn.disabled=false;return;}
@@ -5360,7 +5379,7 @@ async function exportImage(id){
 }
 
 async function exportPDF(id){
-  const btn=event.target;btn.textContent='⏳';btn.disabled=true;
+  const btn=(window._exEv||event).target;btn.textContent='⏳';btn.disabled=true;
   try{
     const{canvas,div}=await captureRecord(id);document.body.removeChild(div);
     const f=findRecord(id);const r=f?.record;
@@ -5937,7 +5956,7 @@ async function _getAdminId(){
   // Admin stores their own UID in a public doc so view-users can find it
   if(window.$isAdmin){
     // Save admin's own UID so view users can find it
-    await window.$setDoc(window.$doc(window.$db,'config','admin'),{uid:window.$user.uid,email:window.$user.email});
+    window.$setDoc(window.$doc(window.$db,'config','admin'),{uid:window.$user.uid,email:window.$user.email}).catch(e=>console.warn('config/admin write',e));
     return window.$user.uid;
   } else {
     // View user reads admin UID from config
@@ -5948,6 +5967,9 @@ async function _getAdminId(){
 
 async function _loadAdminData(adminId){
   const db=window.$db;
+  // start the three reads together (they used to run one after the other)
+  const _ordP=window.$getDocs(window.$col(db,'orders'));_ordP.catch(()=>{});
+  const _settP=window.$getDoc(window.$doc(db,'users',adminId,'data','settings'));_settP.catch(()=>{});
   const mainSnap=await window.$getDoc(window.$doc(db,'users',adminId,'data','main'));
   if(mainSnap.exists()){
     // Firebase has data - load it
@@ -5956,7 +5978,7 @@ async function _loadAdminData(adminId){
 
     // تحميل orders من collection منفصل
     try{
-      const ordSnap=await window.$getDocs(window.$col(db,'orders'));
+      const ordSnap=await _ordP;
       D.orders=ordSnap.docs.map(d=>({...d.data()})).sort((a,b)=>b.date.localeCompare(a.date));
     }catch(e){D.orders=[];}
     if(d.FA)FA=d.FA;if(d.FB)FB=d.FB;
@@ -5971,7 +5993,7 @@ async function _loadAdminData(adminId){
     await _fbSaveNow();
     showToast('✅ Local data uploaded to Firebase!');
   }
-  const settSnap=await window.$getDoc(window.$doc(db,'users',adminId,'data','settings'));
+  const settSnap=await _settP;
   if(settSnap.exists()){
     const s=settSnap.data();
     if(s.NWC_TYPES&&s.NWC_TYPES.length)NWC_TYPES=s.NWC_TYPES;
@@ -7163,6 +7185,24 @@ loadProducts();loadMapping();loadStockMapping();loadSH();loadRP();loadNWCTypes()
 checkODCallback();
 // Show login - Firebase onAuthStateChanged handles the rest
 _showLogin();
+</script>
+<script>
+// Lazy libraries: each function that uses Excel / PDF / image code first makes sure its library is loaded.
+(function(){
+  const M={"processStockExcel": ["xlsx"], "processExcelBoth": ["xlsx"], "processExcel": ["xlsx"], "_bkReadFile": ["xlsx"], "processExcelDay": ["xlsx"], "exportProductionXLSX": ["xlsx"], "exportFormulaXLSX": ["xlsx"], "exportRecordXLSX": ["xlsx"], "sendInvToOdoo": ["xlsx"], "shareFrozenPDF": ["jspdf"], "exportFormulaPDF": ["html2canvas", "jspdf"], "exportProductionPDF": ["html2canvas", "jspdf"], "captureHTML": ["html2canvas"], "captureRecord": ["html2canvas"], "exportPDF": ["html2canvas", "jspdf"]};
+  Object.keys(M).forEach(n=>{
+    const f=window[n];if(typeof f!=='function')return;
+    window[n]=function(){
+      const a=arguments,t=this;
+      if(M[n].every(l=>window._libUrls[l][1]()))return f.apply(t,a);
+      try{showToast('⏳ Loading export tools...');}catch(e){}
+      const ev=window.event;
+      return window.needLibs(M[n]).then(()=>{window._exEv=ev;try{return f.apply(t,a);}finally{window._exEv=null;}}).catch(e=>{try{showToast('⚠️ '+e.message);}catch(_){}});
+    };
+  });
+  // background preload once the page is up, so the first export is instant
+  window.addEventListener('load',()=>setTimeout(()=>window.needLibs(['xlsx','html2canvas','jspdf']).catch(()=>{}),4000));
+})();
 </script>
 </body>
 </html>

@@ -14,6 +14,7 @@ Tabs: inventory count, receivables (supplier receipts), orders, frozen, returns,
 - Odoo upload: ⬆️ Odoo button -> Odoo- phone page `#inventory`; the app publishes the count for the phone page.
 - LESSON: a past PR broke `saveRec` (records saved without products). After touching saveRec always run a save test for inventory / returns / waste / frozen.
 - Cloud save merges, never overwrites (owner 12-26): `_fbSaveNow` runs in a Firestore transaction, reads the cloud copy and merges the record lists by `id` (record this device did not change = cloud copy; changed here = ours, stamped `_u`; same record on two devices = later save wins). A delete (`delRec`) is remembered in `DEL` (also `chk-del-v1`) so an old copy cannot bring it back. Config (products, mappings, frozen list, settings) is only written when this device changed it. The page still loads the cloud copy once at sign-in; a device open on the old version keeps overwriting until it is reloaded. A failed cloud save shows a red bar (`#save-fail-banner`, retries every 20 s, Retry now button; a save with no answer in 25 s counts as failed) and the browser warns before closing the page while a save is pending (`_cloudDirty`).
+- Fast opening (owner 1-2): the Excel / PDF / image libraries are NOT in `<head>` any more (the unused Microsoft one is gone). `needLib(s)` loads them from cdnjs in the background 4 s after the page loads, or at once when needed: a block at the end of the file wraps every function that uses `XLSX` / `html2canvas` / `jspdf` (list `M`). A NEW function that uses one of them must be added to `M`. Cloud boot reads main, orders and settings together, and the `config/admin` write is not waited for.
 - Headless test: remove `#fb-login-screen`, set `S.tab="receivables"` before `brrStart()`; serve xlsx 0.18.5 from npm (CDN blocked here).
 
 ## Rules (قواعد ثابتة)
@@ -39,6 +40,7 @@ A GitHub check (`CLAUDE.md check`, `.github/workflows/docs-check.yml`) fails a P
 After a merge, a GitHub Action (`.github/workflows/log-merged-pr.yml`) adds one `(auto-logged)` line (date, PR number, title) to "Recent changes" by itself when the PR did not touch this file; label `no-auto-log` skips it. It never replaces updating this file by hand when behaviour, a rule or a file location changes. Keep the list at most 25 lines (the Action trims older ones).
 
 ## Recent changes
+- 2027-01-02: Faster opening: export libraries load after the page (or when first used), cloud reads run together, unused Microsoft library removed.
 - 2026-12-27: Failed cloud save shows a red "NOT saved" bar with auto-retry; leaving the page while a save is pending asks first.
 - 2026-12-26: Cloud save is now a merge (transaction, per-record by id, deletes remembered): a phone left open no longer wipes a count saved on the laptop.
 - 2026-12-23: Frozen list gets OPTIBIND (kg, matches Odoo name) so it is counted and uploaded with the rest; not added to the chicken KG totals.
